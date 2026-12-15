@@ -1,0 +1,11 @@
+{
+  "name": "elemental-merge-td",
+  "account_id": "e0e386d33a9be41c52eef1f4aedf6567",
+  "compatibility_date": "2026-11-16",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public-dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  }
+}

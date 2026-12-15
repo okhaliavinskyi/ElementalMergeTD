@@ -1,0 +1,9 @@
+node_modules/
+dist/
+public-dist/
+.wrangler/
+.DS_Store
+GEMINI_OUTPUTS/
+GEMINI_5_INPUT/
+*.mp4
+*.zip

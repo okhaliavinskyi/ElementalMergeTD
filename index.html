@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#12151f" />
+    <link rel="canonical" href="https://onlineboard.fun/elemental-merge-td/" />
+    <meta property="og:title" content="Elemental Guardians · OnlineBoard" />
+    <meta property="og:image" content="https://onlineboard.fun/elemental-merge-td/cover.jpg" />
+    <meta name="description" content="Match-3 + Merge Tower Defense: собирай ману, призывай драконов и скрещивай стихии в 15 гибридных стражей." />
+    <title>Elemental Guardians · OnlineBoard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet" />
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: radial-gradient(circle at 50% 35%, #1c2238 0%, #0b0e17 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: 'Nunito', system-ui, -apple-system, sans-serif;
+        touch-action: none;
+      }
+      #game-wrapper {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #game-canvas {
+        display: block;
+        aspect-ratio: 9 / 16;
+        max-width: 100vw;
+        max-height: 100vh;
+        width: auto;
+        height: auto;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75), 0 0 0 2px rgba(255, 215, 130, 0.18);
+        border-radius: 6px;
+        background: #12151f;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game-wrapper">
+      <canvas id="game-canvas" width="1080" height="1920"></canvas>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
