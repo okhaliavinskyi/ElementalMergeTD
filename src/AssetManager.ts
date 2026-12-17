@@ -13,6 +13,7 @@ import { ElementType, EnemyKind, SpriteAsset } from './types';
 
 export interface GameAssets {
   arenaBgFull: HTMLImageElement;
+  stonePedestal: SpriteAsset;
   gameLogo: HTMLImageElement;
   victoryBanner: HTMLImageElement;
 
@@ -286,6 +287,46 @@ function buildCombatFramesFromMergeSheet(mergeFrames: SpriteAsset[]): SpriteAsse
   ];
 }
 
+/**
+ * Extracts a clean hand-painted stone pedestal from Pad 1 of arenaBgFull (cx=378, cy=373)
+ * and applies an elliptical radial feather mask so it blends seamlessly onto any grass patch.
+ */
+function extractFeatheredPedestal(arenaBgFull: HTMLImageElement): SpriteAsset {
+  const w = 152;
+  const h = 104;
+  const srcX = 378 - w * 0.5;
+  const srcY = 373 - h * 0.5;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(arenaBgFull, srcX, srcY, w, h, 0, 0, w, h);
+
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+  const rx = w * 0.49;
+  const ry = h * 0.48;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (x - cx) / rx;
+      const dy = (y - cy) / ry;
+      const normDist = Math.hypot(dx, dy);
+      if (normDist >= 1.0) {
+        data[(y * w + x) * 4 + 3] = 0;
+      } else if (normDist > 0.78) {
+        const alphaScale = 1 - (normDist - 0.78) / 0.22;
+        const idx = (y * w + x) * 4 + 3;
+        data[idx] = Math.round(data[idx] * alphaScale * alphaScale);
+      }
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return { canvas, width: w, height: h, anchorX: 0.5, anchorY: 0.5, sourceWidth: w, sourceHeight: h };
+}
+
 export async function loadAllAssets(): Promise<GameAssets> {
   const [
     arenaBgFull,
@@ -533,9 +574,11 @@ export async function loadAllAssets(): Promise<GameAssets> {
   const btnBlueAction = SpriteSheetAutoSlicer.sliceRectWithTrim(sheet08, 0.14, 0.72, 0.52, 0.92);
   const btnRedDismiss = createRedDismissButtonSprite();
   const uiPointerHand = SpriteSheetAutoSlicer.sliceRectWithTrim(sheet08, 0.56, 0.67, 0.86, 0.96);
+  const stonePedestal = extractFeatheredPedestal(arenaBgFull);
 
   return {
     arenaBgFull,
+    stonePedestal,
     gameLogo,
     victoryBanner,
     elementIcons,

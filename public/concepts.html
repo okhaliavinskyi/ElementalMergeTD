@@ -36,19 +36,20 @@
         border-bottom: 1px solid var(--panel-border);
         background: linear-gradient(180deg, rgba(35, 45, 78, 0.55) 0%, rgba(11, 14, 23, 0) 100%);
       }
-      h1, h2, h3 {
+      h1, h2, h3, h4 {
         font-family: 'Cinzel', Georgia, serif;
         color: var(--gold);
         margin-top: 0;
       }
       h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); margin-bottom: 8px; }
-      .subtitle { color: var(--muted); max-width: 780px; margin: 0 auto 20px; font-size: 1.05rem; }
-      .cta-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 18px; }
+      h3 { margin-bottom: 8px; }
+      .subtitle { color: var(--muted); max-width: 820px; margin: 0 auto 20px; font-size: 1.05rem; }
+      .cta-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 18px; }
       .btn {
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 12px 22px;
+        padding: 11px 20px;
         border-radius: 14px;
         font-weight: 900;
         text-decoration: none;
@@ -68,9 +69,22 @@
       }
       .btn:hover { transform: translateY(-2px); }
 
-      main { max-width: 1220px; margin: 0 auto; padding: 28px 20px 80px; }
+      /* Glossy vector CSS coin */
+      .coin {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        vertical-align: -0.14em;
+        border-radius: 50%;
+        background: radial-gradient(circle at 32% 30%, #fff7b2 0%, #ffd038 55%, #c96f05 100%);
+        border: 2px solid #6b3d00;
+        box-shadow: inset 0 0 0 2px rgba(255, 245, 175, 0.65);
+        margin: 0 2px;
+      }
+
+      main { max-width: 1240px; margin: 0 auto; padding: 28px 20px 80px; }
       section {
-        background: rgba(25, 32, 51, 0.85);
+        background: rgba(25, 32, 51, 0.86);
         border: 1px solid var(--panel-border);
         border-radius: 20px;
         padding: 26px;
@@ -83,7 +97,7 @@
         gap: 10px;
         align-items: center;
         justify-content: center;
-        margin: 18px 0 8px;
+        margin: 18px 0 12px;
       }
       .loop-pill {
         background: #232d48;
@@ -95,11 +109,8 @@
       }
       .arrow { color: var(--amber); font-weight: 900; font-size: 1.2rem; }
 
-      .grid-3 {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-        gap: 18px;
-      }
+      .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+      .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
       .card {
         background: #131929;
         border: 1px solid rgba(255, 255, 255, 0.1);
@@ -121,7 +132,6 @@
         margin-bottom: 8px;
       }
 
-      /* Filter tabs */
       .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
       .tab {
         background: #131929;
@@ -143,11 +153,17 @@
         grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
         gap: 16px;
       }
-      .mockup-card {
+      .mockup-card, .sb-card {
         background: #101524;
-        border: 1px solid rgba(255, 255, 255, 0.12);
+        border: 1px solid rgba(255, 255, 255, 0.14);
         border-radius: 14px;
         overflow: hidden;
+        cursor: zoom-in;
+        transition: transform 0.15s ease, border-color 0.15s ease;
+      }
+      .mockup-card:hover, .sb-card:hover {
+        transform: translateY(-3px);
+        border-color: var(--gold);
       }
       .mockup-card img {
         width: 100%;
@@ -155,19 +171,13 @@
         object-fit: cover;
         display: block;
       }
-      .mockup-caption { padding: 12px; font-size: 0.9rem; }
-      .mockup-caption strong { color: var(--gold); display: block; margin-bottom: 4px; }
+      .mockup-caption, .sb-caption { padding: 12px; font-size: 0.89rem; }
+      .mockup-caption strong, .sb-caption strong { color: var(--gold); display: block; margin-bottom: 4px; }
 
       .storyboard-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
         gap: 16px;
-      }
-      .sb-card {
-        background: #101524;
-        border: 1px solid rgba(255, 217, 102, 0.25);
-        border-radius: 14px;
-        overflow: hidden;
       }
       .sb-card img {
         width: 100%;
@@ -175,27 +185,103 @@
         object-fit: cover;
         display: block;
       }
-      .sb-caption { padding: 12px; font-size: 0.88rem; }
-      .sb-caption strong { color: var(--gold); display: block; }
 
+      .table-wrap { overflow-x: auto; }
       table {
         width: 100%;
         border-collapse: collapse;
         margin-top: 12px;
-        font-size: 0.92rem;
+        font-size: 0.9rem;
       }
       th, td {
         padding: 10px 12px;
         border-bottom: 1px solid rgba(255, 255, 255, 0.1);
         text-align: left;
+        vertical-align: top;
       }
-      th { color: var(--gold); background: rgba(0, 0, 0, 0.25); }
-      .el-dot {
+      th { color: var(--gold); background: rgba(0, 0, 0, 0.28); }
+      .el-pill {
         display: inline-block;
-        width: 10px;
-        height: 10px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 800;
+        border: 1px solid currentColor;
+        margin-right: 4px;
+      }
+      .el-fire { color: var(--fire); }
+      .el-water { color: var(--water); }
+      .el-nature { color: var(--nature); }
+      .el-light { color: var(--light); }
+      .el-dark { color: var(--dark); }
+
+      /* Lightbox Modal */
+      .lightbox {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: rgba(7, 10, 18, 0.92);
+        backdrop-filter: blur(6px);
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      .lightbox.open { display: flex; }
+      .lightbox-inner {
+        position: relative;
+        max-width: 520px;
+        width: 100%;
+        max-height: 92vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+      .lightbox-inner img {
+        max-height: 78vh;
+        max-width: 100%;
+        border-radius: 16px;
+        border: 2px solid var(--gold);
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+      }
+      .lightbox-cap {
+        text-align: center;
+        background: #141a2b;
+        border: 1px solid var(--panel-border);
+        border-radius: 12px;
+        padding: 10px 16px;
+        font-size: 0.95rem;
+        width: 100%;
+      }
+      .lightbox-cap strong { color: var(--gold); display: block; }
+      .lb-btn {
+        position: fixed;
+        top: 50%;
+        transform: translateY(-50%);
+        background: rgba(25, 32, 51, 0.9);
+        color: var(--gold);
+        border: 2px solid var(--gold);
         border-radius: 50%;
-        margin-right: 6px;
+        width: 48px;
+        height: 48px;
+        font-size: 1.4rem;
+        font-weight: 900;
+        cursor: pointer;
+      }
+      .lb-prev { left: 16px; }
+      .lb-next { right: 16px; }
+      .lb-close {
+        position: fixed;
+        top: 16px;
+        right: 20px;
+        background: #5c1c18;
+        color: #fff;
+        border: 2px solid var(--gold);
+        border-radius: 12px;
+        padding: 6px 14px;
+        font-weight: 900;
+        cursor: pointer;
       }
     </style>
   </head>
@@ -203,33 +289,52 @@
     <header class="hero">
       <h1>ELEMENTAL GUARDIANS — MERGE + TOWER DEFENSE</h1>
       <p class="subtitle">
-        Полное переосмысление игры без Match-3: живая фэнтези-арена, призыв драконов, слияние троек (3-Merge),
-        15 гибридных стражей, 4 ранга эволюции и тактическая оборона замка.
+        Полный Game Design Document, 3 альтернативные концепции, 12 визуальных макетов 9:16,
+        9-кадровый интерактивный Storyboard, таблицы эволюции I→IV и экономический баланс без Match-3.
       </p>
       <div class="cta-row">
         <a class="btn btn-primary" href="./">▶ Играть в прототип Living Battlefield</a>
-        <a class="btn btn-secondary" href="#mockups">12 Визуальных макетов (9:16)</a>
+        <a class="btn btn-secondary" href="#mockups">12 Макетов (9:16)</a>
         <a class="btn btn-secondary" href="#storyboard">Storyboard (9 кадров)</a>
-        <a class="btn btn-secondary" href="#comparison">Сравнение и вердикт</a>
+        <a class="btn btn-secondary" href="#logic">Логика и гибриды</a>
+        <a class="btn btn-secondary" href="#economy">Экономика</a>
+        <a class="btn btn-secondary" href="#comparison">Оценка и вердикт</a>
       </div>
     </header>
 
     <main>
       <section id="concept">
-        <h2>1. Новая концепция и Core Loop</h2>
+        <h2>1. Новая концепция, Core Loop и ограничения</h2>
         <p>
-          <strong>Elemental Guardians</strong> отказывается от поля кристаллов Match-3 и становится чистым,
-          динамичным <strong>Merge + Tower Defense</strong>. Игрок управляет армией элементальных драконов на едином
-          вертикальном экране 9:16: призывает детёнышей, объединяет тройки (3 одинаковых — в моно-эволюцию,
-          2 + 1 — в гибридного дракона) и расставляет стражей вдоль извилистой дороги к магическому замку.
+          <strong>Elemental Guardians</strong> полностью отказывается от механики Match-3, поля кристаллов и любых головоломок,
+          превращаясь в чистый, тактильный и глубокий <strong>Merge + Tower Defense</strong>. Игрок защищает магический замок
+          от наступающих волн врагов: призывает драконов пяти стихий
+          (<span class="el-pill el-fire">Fire</span><span class="el-pill el-water">Water</span><span class="el-pill el-nature">Nature</span><span class="el-pill el-light">Light</span><span class="el-pill el-dark">Dark</span>),
+          объединяет тройки совместимых существ и стратегически размещает их на изгибах дороги.
         </p>
         <div class="loop-bar">
           <span class="loop-pill">Summon</span><span class="arrow">→</span>
           <span class="loop-pill">Merge (×3)</span><span class="arrow">→</span>
           <span class="loop-pill">Position</span><span class="arrow">→</span>
           <span class="loop-pill">Defend</span><span class="arrow">→</span>
-          <span class="loop-pill">Earn Gold</span><span class="arrow">→</span>
+          <span class="loop-pill">Earn <span class="coin"></span></span><span class="arrow">→</span>
           <span class="loop-pill">Evolve (I→IV)</span>
+        </div>
+        <div class="grid-2" style="margin-top: 16px;">
+          <div class="card">
+            <h4>Доступность + Глубина</h4>
+            <p style="margin:0;">
+              <strong>Ребёнку:</strong> одна большая кнопка <strong>SUMMON</strong>, наглядное вылупление из яйца и понятное правило «собери 3 → получи большого дракона».<br/>
+              <strong>Взрослому:</strong> оптимизация 15 гибридов под изгибы дороги, 3 эшелона дальности, ауры ускорения, кросс-стихийные комбо и экономия слотов.
+            </p>
+          </div>
+          <div class="card">
+            <h4>Строгие рамки редизайна</h4>
+            <p style="margin:0;">
+              <strong>Сохранено:</strong> 5 стихий, сказочный 3D-фэнтези стиль, замок с порталом, дорога, драконы и гибриды, вертикаль 9:16.<br/>
+              <strong>Удалено:</strong> 7×7 поле кристаллов, свайпы кристаллов, «три в ряд», мана-кристаллы и каменные блокеры поля.
+            </p>
+          </div>
         </div>
       </section>
 
@@ -237,30 +342,27 @@
         <h2>2. Три принципиально разные дизайн-концепции</h2>
         <div class="grid-3">
           <div class="card">
-            <span class="badge">Concept A</span>
+            <span class="badge">Concept A · 12 Боевых постов</span>
             <h3>Unified Battlefield</h3>
             <p>
-              <strong>Единое боевое поле на весь экран.</strong> 12 пьедесталов стоят прямо вдоль дороги;
-              отдельного инвентаря нет. Призыв и 3-Merge происходят прямо на боевых точках.
-              Максимум акцента на Tower Defense, но в поздней игре тесно из-за отсутствия «тыловой» зоны под тройные слияния.
+              <strong>Композиция:</strong> 100% экрана занимает извилистая дорога с 12 каменными пьедесталами. Отдельного инвентаря нет.<br/>
+              <strong>Механика:</strong> призыв и 3-Merge происходят прямо на дороге. Максимум фокуса на TD, но при заполнении 10+ слотов игрок рискует случайно объединить важного защитника на линии фронта.
             </p>
           </div>
           <div class="card">
-            <span class="badge">Concept B</span>
+            <span class="badge">Concept B · 58% Арена / 34% Сад</span>
             <h3>Dragon Garden</h3>
             <p>
-              <strong>Двухзонная композиция:</strong> верхние 58% — арена обороны замка (6–8 постов),
-              нижние 34% — уютный Сад Драконов с 8 гнёздами для вылупления и слияния. Чёткое разделение ролей,
-              понятное новичкам, но жёсткая граница экранов визуально делит игру пополам.
+              <strong>Композиция:</strong> чёткая двухзонная планировка — верхняя оборона замка (6–8 постов) и нижний уютный <em>Сад Драконов</em> на 8 гнёзд.<br/>
+              <strong>Механика:</strong> выращивание и слияние отделены от боя. Простой онбординг, но жёсткая каменная граница сжимает боевую дорогу и требует лишних перетаскиваний вверх.
             </p>
           </div>
           <div class="card winner">
             <span class="badge">Concept C · РЕКОМЕНДОВАНА</span>
             <h3>Living Battlefield</h3>
             <p>
-              <strong>Бесшовный гибрид в едином мире.</strong> Вся вертикаль 9:16 — одна долина: 8 тактических постов вдоль дороги
-              плавно переходят в 6 диегетических рунных гнёзд на солнечной поляне у водопада. Минимум рамок,
-              максимум погружения и свободы: слияния работают прямо между поляной и дорогой!
+              <strong>Композиция:</strong> бесшовная долина 9:16 без рамок и перегородок: 8 постов у дороги органично переходят в 6 рунных гнёзд на солнечной поляне у водопада.<br/>
+              <strong>Механика:</strong> слияния работают прямо между поляной и дорогой (авто-магнит берёт 3-го партнёра сначала с поляны, не оголяя защиту!).
             </p>
           </div>
         </div>
@@ -268,6 +370,7 @@
 
       <section id="mockups">
         <h2>3. Двенадцать визуальных макетов (9:16 Mobile-First)</h2>
+        <p style="color: var(--muted); margin-top: -6px;">Нажмите на любой макет для полноэкранного просмотра (Lightbox).</p>
         <div class="tabs">
           <button class="tab active" onclick="filterMockups('all', this)">Все 12 макетов</button>
           <button class="tab" onclick="filterMockups('a', this)">Concept A · Unified Battlefield</button>
@@ -276,53 +379,51 @@
         </div>
         <div class="mockup-grid" id="mockupGrid">
           <div class="mockup-card" data-concept="a">
-            <img src="./redesign/mockups/concept_a_1_early.jpg" alt="Concept A Early" loading="lazy" />
+            <img src="./redesign/mockups/concept_a_1_early.jpg" alt="A1 Начало игры" loading="lazy" />
             <div class="mockup-caption"><strong>A1 · Начало игры</strong>12 постов вдоль дороги, 3 детёныша I ранга против Слаймов, кнопка SUMMON 25.</div>
           </div>
           <div class="mockup-card" data-concept="a">
-            <img src="./redesign/mockups/concept_a_2_battle.jpg" alt="Concept A Battle" loading="lazy" />
-            <div class="mockup-caption"><strong>A2 · Активное сражение</strong>Огненный конус, ледяная заморозка, цепная молния Света и вылетающие монеты.</div>
+            <img src="./redesign/mockups/concept_a_2_battle.jpg" alt="A2 Активное сражение" loading="lazy" />
+            <div class="mockup-caption"><strong>A2 · Активное сражение</strong>Огненный конус, ледяная заморозка, цепная молния Света и летящие монеты.</div>
           </div>
           <div class="mockup-card" data-concept="a">
-            <img src="./redesign/mockups/concept_a_3_merge.jpg" alt="Concept A Merge" loading="lazy" />
+            <img src="./redesign/mockups/concept_a_3_merge.jpg" alt="A3 Merge Moment" loading="lazy" />
             <div class="mockup-caption"><strong>A3 · Merge Moment (×3)</strong>Магнитная связка 3-го дракона и плашка предпросмотра Steam Dragon II.</div>
           </div>
           <div class="mockup-card" data-concept="a">
-            <img src="./redesign/mockups/concept_a_4_boss.jpg" alt="Concept A Boss" loading="lazy" />
-            <div class="mockup-caption"><strong>A4 · Boss Battle</strong>Магма-Голем и армия коронованных гибридов III–IV ранга у ворот замка.</div>
+            <img src="./redesign/mockups/concept_a_4_boss.jpg" alt="A4 Boss Battle" loading="lazy" />
+            <div class="mockup-caption"><strong>A4 · Boss Battle</strong>Магма-Голем и коронованные гибриды III–IV ранга у ворот замка.</div>
           </div>
-
           <div class="mockup-card" data-concept="b">
-            <img src="./redesign/mockups/concept_b_1_early.jpg" alt="Concept B Early" loading="lazy" />
+            <img src="./redesign/mockups/concept_b_1_early.jpg" alt="B1 Начало игры" loading="lazy" />
             <div class="mockup-caption"><strong>B1 · Начало игры</strong>Верхняя дорога обороны и нижний Dragon Garden на 8 гнёзд.</div>
           </div>
           <div class="mockup-card" data-concept="b">
-            <img src="./redesign/mockups/concept_b_2_battle.jpg" alt="Concept B Battle" loading="lazy" />
-            <div class="mockup-caption"><strong>B2 · Активное сражение</strong>II-ранговые стражи держат дорогу, пока в саду подрастает резерв.</div>
+            <img src="./redesign/mockups/concept_b_2_battle.jpg" alt="B2 Активное сражение" loading="lazy" />
+            <div class="mockup-caption"><strong>B2 · Активное сражение</strong>Стражи II ранга держат дорогу, пока в саду подрастает резерв.</div>
           </div>
           <div class="mockup-card" data-concept="b">
-            <img src="./redesign/mockups/concept_b_3_merge.jpg" alt="Concept B Merge" loading="lazy" />
+            <img src="./redesign/mockups/concept_b_3_merge.jpg" alt="B3 Merge Moment" loading="lazy" />
             <div class="mockup-caption"><strong>B3 · Merge Moment (×3)</strong>Слияние 2× Water + 1× Nature в Dragon Garden в Lagoon Dragon II.</div>
           </div>
           <div class="mockup-card" data-concept="b">
-            <img src="./redesign/mockups/concept_b_4_boss.jpg" alt="Concept B Boss" loading="lazy" />
+            <img src="./redesign/mockups/concept_b_4_boss.jpg" alt="B4 Boss Battle" loading="lazy" />
             <div class="mockup-caption"><strong>B4 · Boss Battle</strong>Финальная битва с Магма-Големом наверху и резервом II ранга внизу.</div>
           </div>
-
           <div class="mockup-card" data-concept="c">
-            <img src="./redesign/mockups/concept_c_1_early.jpg" alt="Concept C Early" loading="lazy" />
+            <img src="./redesign/mockups/concept_c_1_early.jpg" alt="C1 Начало игры" loading="lazy" />
             <div class="mockup-caption"><strong>C1 · Начало игры (Winner)</strong>Бесшовная долина: посты у дороги + рунные гнёзда на солнечной поляне.</div>
           </div>
           <div class="mockup-card" data-concept="c">
-            <img src="./redesign/mockups/concept_c_2_battle.jpg" alt="Concept C Battle" loading="lazy" />
-            <div class="mockup-caption"><strong>C2 · Активное сражение</strong>Вихрь Лагуны, гейзер Пара, аура ускорения Света и шкала Благословенного яйца.</div>
+            <img src="./redesign/mockups/concept_c_2_battle.jpg" alt="C2 Активное сражение" loading="lazy" />
+            <div class="mockup-caption"><strong>C2 · Активное сражение</strong>Вихрь Лагуны, гейзер Пара, аура Света и шкала Благословенного яйца.</div>
           </div>
           <div class="mockup-card" data-concept="c">
-            <img src="./redesign/mockups/concept_c_3_merge.jpg" alt="Concept C Merge" loading="lazy" />
-            <div class="mockup-caption"><strong>C3 · Merge Moment (×3)</strong>Кросс-зонное слияние (поляна + дорога) с проекцией радиуса атаки и превью Solar Phoenix II.</div>
+            <img src="./redesign/mockups/concept_c_3_merge.jpg" alt="C3 Merge Moment" loading="lazy" />
+            <div class="mockup-caption"><strong>C3 · Merge Moment (×3)</strong>Кросс-зонное слияние с проекцией радиуса атаки и превью Solar Phoenix II.</div>
           </div>
           <div class="mockup-card" data-concept="c">
-            <img src="./redesign/mockups/concept_c_4_boss.jpg" alt="Concept C Boss" loading="lazy" />
+            <img src="./redesign/mockups/concept_c_4_boss.jpg" alt="C4 Boss Battle" loading="lazy" />
             <div class="mockup-caption"><strong>C4 · Boss Battle</strong>Кульминация: Магма-Голем под ударами Shadowflame, Aurora и Eclipse IV ранга.</div>
           </div>
         </div>
@@ -333,23 +434,23 @@
         <div class="storyboard-grid">
           <div class="sb-card">
             <img src="./redesign/storyboard/sb_01_summon.jpg" alt="1. Summon" loading="lazy" />
-            <div class="sb-caption"><strong>1. Нажатие SUMMON</strong>Списание 25 🪙 и золотой луч призыва в свободное рунное гнездо.</div>
+            <div class="sb-caption"><strong>1. Нажатие SUMMON</strong>Списание 25 <span class="coin"></span> и золотой луч призыва в свободное гнездо.</div>
           </div>
           <div class="sb-card">
             <img src="./redesign/storyboard/sb_02_hatch.jpg" alt="2. Hatch" loading="lazy" />
-            <div class="sb-caption"><strong>2. Вылупление дракона</strong>Яйцо раскалывается за 0.7с, выпуская милого дракончика I ранга.</div>
+            <div class="sb-caption"><strong>2. Вылупление дракона</strong>Яйцо трескается за 0.72с и выпускает милого дракончика I ранга.</div>
           </div>
           <div class="sb-card">
             <img src="./redesign/storyboard/sb_03_position.jpg" alt="3. Position" loading="lazy" />
-            <div class="sb-caption"><strong>3. Перемещение и радиус</strong>При перетаскивании на пост подсвечиваются круг атаки и сегменты дороги.</div>
+            <div class="sb-caption"><strong>3. Перемещение и радиус</strong>При перетаскивании видны круг атаки и покрытые сегменты дороги.</div>
           </div>
           <div class="sb-card">
             <img src="./redesign/storyboard/sb_04_select_three.jpg" alt="4. Select 3" loading="lazy" />
-            <div class="sb-caption"><strong>4. Выбор 3 существ</strong>Индикаторы 1/3, 2/3, 3/3, магнитные нити и кнопка MERGE ×3.</div>
+            <div class="sb-caption"><strong>4. Выбор 3 существ</strong>Маркеры 1/3, 2/3, 3/3, магнитные нити и кнопка ОБЪЕДИНИТЬ ×3.</div>
           </div>
           <div class="sb-card">
             <img src="./redesign/storyboard/sb_05_preview.jpg" alt="5. Preview" loading="lazy" />
-            <div class="sb-caption"><strong>5. Предпросмотр Merge</strong>Игрок видит точный результат («Steam Dragon II · DPS 92») до отпускания.</div>
+            <div class="sb-caption"><strong>5. Предпросмотр Merge</strong>Точный результат («Steam Dragon II · DPS 92») до отпускания пальца.</div>
           </div>
           <div class="sb-card">
             <img src="./redesign/storyboard/sb_06_evolution.jpg" alt="6. Evolution" loading="lazy" />
@@ -365,54 +466,186 @@
           </div>
           <div class="sb-card">
             <img src="./redesign/storyboard/sb_09_victory.jpg" alt="9. Victory" loading="lazy" />
-            <div class="sb-caption"><strong>9. Победа над боссом</strong>Магма-Голем рассыпается в золото, фейерверки над замком и баннер VICTORY!</div>
+            <div class="sb-caption"><strong>9. Победа над боссом</strong>Магма-Голем рассыпается в золото, фейерверки над замком и VICTORY!</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="logic">
+        <h2>5. Игровая логика: Merge ×3, Гибриды и Tower Defense</h2>
+        <div class="grid-3" style="margin-bottom: 18px;">
+          <div class="card">
+            <h4>Жест 1 · Drag &amp; Drop + Авто-магнит</h4>
+            <p style="margin:0;">Перетащите дракона <strong>A</strong> на совместимого <strong>B</strong> — система сама найдёт 3-го партнёра <strong>C</strong> (приоритет: гнёзда поляны, чтобы не оголять дорогу), покажет магнитные нити и превью.</p>
+          </div>
+          <div class="card">
+            <h4>Жест 2 · Выбор 3 касаниями</h4>
+            <p style="margin:0;">Последовательные тапы отмечают <code>1/3 → 2/3 → 3/3</code>. На 3-м касании драконы мгновенно эволюционируют в точке последнего выбранного существа.</p>
+          </div>
+          <div class="card">
+            <h4>Жест 3 · Контекстная кнопка ×3</h4>
+            <p style="margin:0;">Кнопка <strong>⚡ ОБЪЕДИНИТЬ ×3</strong> в левом нижнем углу под большой палец подсвечивается при любой доступной тройке и показывает имя будущего стража.</p>
+          </div>
+        </div>
+
+        <h3>Существующие рецепты Rank II (5 Моно `3×A` + 10 Гибридов `2×A + 1×B`)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Дракон II</th><th>Рецепт (×3)</th><th>Роль / Радиус</th><th>Боевая способность</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Огненный Дракон</strong></td><td>3× Fire</td><td>Ближний AoE (325)</td><td>Огненное дыхание 85 AoE + поджог 18 ур/с</td></tr>
+              <tr><td><strong>Ледяной Дракон</strong></td><td>3× Water</td><td>Контроль (315)</td><td>Ледяная буря 65 AoE, -50% скорости, 35% заморозка</td></tr>
+              <tr><td><strong>Изумрудный Дракон</strong></td><td>3× Nature</td><td>Средний DoT (385)</td><td>3 шипа (55×3), яд 16 ур/с, +1 HP замка каждые 12 залпов</td></tr>
+              <tr><td><strong>Сияющий Дракон</strong></td><td>3× Light</td><td>Дальний / Саппорт (465)</td><td>Цепная молния по 5 целям + аура ускорения +15% соседям</td></tr>
+              <tr><td><strong>Дракон Бездны</strong></td><td>3× Dark</td><td>Снайпер-антитанк (445)</td><td>Сфера 145 ур., 100% пробитие брони, ×2.0 по боссам</td></tr>
+              <tr><td><strong>Паровой Дракон</strong></td><td>2× Fire + 1× Water</td><td>Прорыв брони (325)</td><td>Гейзер 78 AoE: -40% скорости + ожог, +30% по броне</td></tr>
+              <tr><td><strong>Дракон Дикого Огня</strong></td><td>2× Fire + 1× Nature</td><td>Взрыв толпы (370)</td><td>Споры 72 AoE (ожог + яд), смерть врага взрывает соседей (50 ур.)</td></tr>
+              <tr><td><strong>Солнечный Феникс</strong></td><td>2× Fire + 1× Light</td><td>Дальний AoE (460)</td><td>Цепная вспышка на 3 цели (90 ур.) со взрывом в каждой точке</td></tr>
+              <tr><td><strong>Теневое Пламя</strong></td><td>2× Fire + 1× Dark</td><td>Зональный босс-киллер (390)</td><td>125 ур. сквозь броню (×1.8 боссам) + горящая лужа на 2.5с</td></tr>
+              <tr><td><strong>Дракон Лагуны</strong></td><td>2× Water + 1× Nature</td><td>Контроль + Лечение (325)</td><td>Вихрь 68 AoE (-45% скорости, яд) + лечение замка каждые 10 атак</td></tr>
+              <tr><td><strong>Призматический</strong></td><td>2× Water + 1× Light</td><td>Массовый стан (455)</td><td>Ледяная молния по 4 целям со 100% заморозкой на 0.9с</td></tr>
+              <tr><td><strong>Глубинный Дракон</strong></td><td>2× Water + 1× Dark</td><td>Воронка-стяжка (330)</td><td>95 AoE, -55% скорости, отбрасывание назад, 50% игнор брони</td></tr>
+              <tr><td><strong>Солнечное Цветение</strong></td><td>2× Nature + 1× Light</td><td>Скоростная аура (395)</td><td>Быстрые лучи (0.65с) + аура ускорения +20% всем соседям</td></tr>
+              <tr><td><strong>Сумрачные Тернии</strong></td><td>2× Nature + 1× Dark</td><td>Добиватель (390)</td><td>Шипы 98 ур. сквозь броню; яд бьёт ×2 по целям с HP &lt; 50%</td></tr>
+              <tr><td><strong>Дракон Затмения</strong></td><td>2× Light + 1× Dark</td><td>Топ-DPS (490)</td><td>Астральная цепь (4 цели, 115 ур.), 100% пробитие, 25% крит ×2.0</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 style="margin-top: 22px;">Новые рецепты эволюции: Rank III (Старейшины) и Rank IV (Древние Владыки)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Переход</th><th>Рецепт (×3)</th><th>Усиление характеристик</th><th>Новая боевая способность</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Rank II → Rank III</strong><br/><em>(Старейшина)</em></td>
+                <td><code>3× Моно II</code> или <code>2× Гибрид X + 1× союзный стихии X</code> или <code>2× Моно A + 1× Моно B</code> (кросс-возвышение в Гибрид III)</td>
+                <td><strong>×2.35</strong> урона II ранга, <strong>-10%</strong> КД, <strong>+12%</strong> радиуса, <strong>+1</strong> цель цепи</td>
+                <td><strong>Залп Старейшины:</strong> каждый 6-й выстрел наносит ×1.45 усиленный взрыв по площади.</td>
+              </tr>
+              <tr>
+                <td><strong>Rank III → Rank IV</strong><br/><em>(Древний Владыка)</em></td>
+                <td><code>3× Старейшина III</code> или <code>2× Старейшина X + 1× родственной стихии III</code></td>
+                <td><strong>×5.20</strong> урона II ранга, <strong>-18%</strong> КД, <strong>+22%</strong> радиуса, <strong>+2</strong> цели цепи, <strong>+10%</strong> аура ускорения</td>
+                <td><strong>Катаклизм Владыки:</strong> каждый 5-й выстрел обрушивает ультимативный стихийный разряд (×1.65 урона + ударная волна).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 style="margin-top: 22px;">Тактика Tower Defense: комбо стихий и контр-пики врагов</h3>
+        <div class="grid-2">
+          <div class="card">
+            <h4>Кросс-стихийные боевые комбо</h4>
+            <ul style="margin:0; padding-left: 18px;">
+              <li><strong>Термошок (+35%):</strong> атака стихией <em>Fire</em> по замороженным или замедленным врагам наносит +35% взрывного урона.</li>
+              <li><strong>Взрыв спор:</strong> враг под эффектами <em>Fire + Poison</em> при гибели детонирует на 50 AoE-урона.</li>
+              <li><strong>Казнь Бездны (+25%):</strong> атаки <em>Dark</em> по горящим/замороженным целям в броне наносят +25% урона.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>Противники и контр-стратегии</h4>
+            <ul style="margin:0; padding-left: 18px;">
+              <li><strong>Slime (Орда):</strong> слаб к Огню (+25%), контрится AoE на внутренних S-изгибах.</li>
+              <li><strong>Imp (Быстрый):</strong> слаб к Воде и Свету (+25%), контрится Заморозкой и Цепями.</li>
+              <li><strong>Shield Knight (40% брони):</strong> контрится <em>Dark</em>, <em>Steam</em> (+30% по броне) и <em>Eclipse</em>.</li>
+              <li><strong>Stone / Magma Golem (Боссы):</strong> периодически оглушают ближайший пост на 1.1с; контрятся <em>Shadowflame</em> и <em>Dark</em>.</li>
+            </ul>
           </div>
         </div>
       </section>
 
       <section id="economy">
-        <h2>5. Экономика, баланс и защита от тупиков</h2>
-        <p>
-          <strong>Выбрана Модель A: Платный призыв (🪙), бесплатный Merge (×3).</strong> В Merge + TD игрок должен
-          испытывать мгновенное вознаграждение от удачного слияния. Если брать плату за Merge, игрок копит на поле
-          слабых драконов I ранга и застревает. Бесплатный 3-Merge превращает золото в топливо для роста армии:
+        <h2>6. Экономика и баланс: анализ Модели A vs Модели B</h2>
+        <div class="grid-2">
+          <div class="card winner">
+            <span class="badge">ВЫБРАНА · Модель A</span>
+            <h3>Платный призыв (<span class="coin"></span>), бесплатный Merge</h3>
+            <p>
+              Игрок получает золото за каждого убитого врага (`8–160` <span class="coin"></span>), завершение волны (`25 + 8×волна`)
+              и пассивный приток (`2` <span class="coin"></span>/сек), тратя его только на <strong>SUMMON</strong> (`25` <span class="coin"></span> базовая, `+5` за каждые 3 призыва, потолок `60` <span class="coin"></span>).
+              <strong>Почему это лучше:</strong> каждое слияние остаётся бесплатной наградой и не наказывает за сбор 3 существ!
+            </p>
+          </div>
+          <div class="card">
+            <span class="badge">Отклонена · Модель B</span>
+            <h3>Бесплатный призыв по таймеру, платный Merge</h3>
+            <p>
+              Если призыв бесплатный по КД, а Merge платный, поле быстро забивается слабыми дракончиками I ранга,
+              у игрока нет денег на их слияние, возникает ощущение «тупика без действий» и пропадает азарт от нажатия кнопки SUMMON.
+            </p>
+          </div>
+        </div>
+        <p style="margin-top: 14px;">
+          <strong>Стартовый баланс и защита от тупиков:</strong> старт `125` <span class="coin"></span> (5 мгновенных призывов) + 1 стартовый Огненный дракончик;
+          кнопка <strong>ОТПУСТИТЬ</strong> возвращает <strong>60%</strong> стоимости в золоте и освобождает слот; при `0` драконах и нехватке золота срабатывает бесплатный <strong>Дар Замка</strong>; при полном поле `14/14` без доступных троек активируется бесплатная <strong>Трансмутация</strong>.
         </p>
-        <ul>
-          <li><strong>Стартовый ресурс:</strong> 125 🪙 (5 быстрых призывов с первой секунды) + 1 стартовый Огненный дракончик на посту.</li>
-          <li><strong>Масштабирование цены:</strong> 25 🪙 базово, +5 🪙 за каждые 3 призыва (потолок 60 🪙).</li>
-          <li><strong>Благословенное яйцо:</strong> каждый 6-й призыв гарантированно даёт <strong>Дракона II ранга</strong>.</li>
-          <li><strong>Smart Pity («Трио-ассист»):</strong> 5-стихийный мешок + гарантия парного элемента, если занято ≥10 слотов и нет доступных слияний.</li>
-          <li><strong>Анти-тупик 100%:</strong> кнопка «Отпустить» возвращает 60% стоимости в золоте; при полном поле без слияний активируется бесплатная «Трансмутация».</li>
-        </ul>
       </section>
 
       <section id="comparison">
-        <h2>6. Сравнительный анализ концепций по 10 критериям</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Критерий</th>
-              <th>A · Unified Battlefield</th>
-              <th>B · Dragon Garden</th>
-              <th>C · Living Battlefield (Winner)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td>Простота освоения</td><td>8 / 10</td><td>9 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-            <tr><td>Удобство мобильного управления</td><td>7.5 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-            <tr><td>Стратегическая глубина</td><td>9 / 10</td><td>8 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-            <tr><td>Динамичность</td><td>8.5 / 10</td><td>8 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-            <tr><td>Визуальная привлекательность</td><td>8.5 / 10</td><td>8.5 / 10</td><td><strong>10 / 10</strong></td></tr>
-            <tr><td>Удовлетворение от Merge</td><td>7.5 / 10</td><td>9 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-            <tr><td>Значимость Tower Defense</td><td>10 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-            <tr><td>Потенциал повторного прохождения</td><td>8.5 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-            <tr><td>Виральный потенциал</td><td>8 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-            <tr><td>Сложность тех. реализации</td><td>Низкая (8/10)</td><td>Средняя (7/10)</td><td><strong>Оптимальная (8.5/10)</strong></td></tr>
-            <tr><th>ИТОГО</th><th>83.5 / 100</th><th>84.5 / 100</th><th><strong>94.5 / 100 · ПОБЕДИТЕЛЬ</strong></th></tr>
-          </tbody>
-        </table>
+        <h2>7. Сравнительный анализ по 10 критериям и стресс-тест</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Критерий</th>
+                <th>A · Unified Battlefield</th>
+                <th>B · Dragon Garden</th>
+                <th>C · Living Battlefield (Winner)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>Простота освоения</td><td>8.0 / 10</td><td>9.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Удобство мобильного управления</td><td>7.5 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Стратегическая глубина</td><td>9.0 / 10</td><td>8.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Динамичность</td><td>8.5 / 10</td><td>8.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Визуальная привлекательность</td><td>8.5 / 10</td><td>8.5 / 10</td><td><strong>10.0 / 10</strong></td></tr>
+              <tr><td>Удовлетворение от Merge</td><td>7.5 / 10</td><td>9.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Значимость Tower Defense</td><td>10.0 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Потенциал повторного прохождения</td><td>8.5 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Виральный потенциал</td><td>8.0 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Сложность технической реализации</td><td>8.0 / 10</td><td>7.0 / 10</td><td><strong>8.5 / 10</strong></td></tr>
+              <tr><th>ИТОГО</th><th>83.5 / 100</th><th>84.5 / 100</th><th><strong>94.5 / 100 · ПОБЕДИТЕЛЬ</strong></th></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 style="margin-top: 22px;">Решение 4 критических проблем Merge-3 TD</h3>
+        <div class="grid-2">
+          <div class="card">
+            <h4>1. Неудачный рандом призыва</h4>
+            <p style="margin:0;">По принципу Дирихле среди 6 стихийно-случайных драконов I ранга почти всегда есть пара; <strong>5-Element Fair Bag</strong> убирает серии без повторов, а <strong>Smart Pity</strong> при ≥10 занятых слотах гарантирует недостающий элемент для 3-Merge.</p>
+          </div>
+          <div class="card">
+            <h4>2. Заполнение поля (14/14)</h4>
+            <p style="margin:0;">14 слотов (8 боевых + 6 гнёзд поляны) дают огромный запас по сравнению с 6 слотами. Если все 14 заняты без слияний, игрок может <strong>Отпустить (+60% <span class="coin"></span>)</strong> или нажать бесплатную <strong>Трансмутацию</strong>.</p>
+          </div>
+          <div class="card">
+            <h4>3. Экономический тупик</h4>
+            <p style="margin:0;">Пассивный доход `2` <span class="coin"></span>/с, 60% кэшбэк при продаже и автоматический <strong>Дар Замка</strong> (бесплатное яйцо при 0 драконах и нехватке золота) делают софтлок математически невозможным.</p>
+          </div>
+          <div class="card">
+            <h4>4. Темп эволюции `3^(R-1)`</h4>
+            <p style="margin:0;">Чтобы Rank III/IV не требовали 9–27 кликов с нуля, каждый 6-й призыв даёт <strong>Благословенное яйцо II ранга</strong>, а победа над Каменным Големом (5/8/10 волны) роняет трофейное яйцо II ранга.</p>
+          </div>
+        </div>
       </section>
     </main>
+
+    <!-- Lightbox Modal -->
+    <div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
+      <button class="lb-close" id="lbClose" aria-label="Закрыть">✕ Закрыть</button>
+      <button class="lb-btn lb-prev" id="lbPrev" aria-label="Предыдущий">‹</button>
+      <div class="lightbox-inner">
+        <img id="lbImg" src="" alt="" />
+        <div class="lightbox-cap" id="lbCap"></div>
+      </div>
+      <button class="lb-btn lb-next" id="lbNext" aria-label="Следующий">›</button>
+    </div>
 
     <script>
       function filterMockups(concept, btn) {
@@ -422,6 +655,40 @@
           card.style.display = concept === 'all' || card.dataset.concept === concept ? 'block' : 'none';
         });
       }
+
+      const galleryItems = Array.from(document.querySelectorAll('.mockup-card, .sb-card'));
+      const lightbox = document.getElementById('lightbox');
+      const lbImg = document.getElementById('lbImg');
+      const lbCap = document.getElementById('lbCap');
+      let currentIdx = 0;
+
+      function openLightbox(idx) {
+        currentIdx = (idx + galleryItems.length) % galleryItems.length;
+        const card = galleryItems[currentIdx];
+        const img = card.querySelector('img');
+        const cap = card.querySelector('.mockup-caption, .sb-caption');
+        lbImg.src = img.src;
+        lbImg.alt = img.alt;
+        lbCap.innerHTML = cap ? cap.innerHTML : '';
+        lightbox.classList.add('open');
+      }
+
+      galleryItems.forEach((card, idx) => {
+        card.addEventListener('click', () => openLightbox(idx));
+      });
+
+      document.getElementById('lbClose').addEventListener('click', () => lightbox.classList.remove('open'));
+      document.getElementById('lbPrev').addEventListener('click', () => openLightbox(currentIdx - 1));
+      document.getElementById('lbNext').addEventListener('click', () => openLightbox(currentIdx + 1));
+      lightbox.addEventListener('click', (e) => {
+        if (e.target === lightbox) lightbox.classList.remove('open');
+      });
+      document.addEventListener('keydown', (e) => {
+        if (!lightbox.classList.contains('open')) return;
+        if (e.key === 'Escape') lightbox.classList.remove('open');
+        if (e.key === 'ArrowLeft') openLightbox(currentIdx - 1);
+        if (e.key === 'ArrowRight') openLightbox(currentIdx + 1);
+      });
     </script>
   </body>
 </html>

@@ -422,9 +422,13 @@ export class Game {
   }
 
   private healBase(amount: number, x: number, y: number): void {
-    this.baseHp += amount;
-    audioEngine.playSfx('sfx_water_splash', { x, playbackRate: 1.15, volume: 0.7, cooldownMs: 65 });
-    this.addFloatingText(`+${amount} HP`, x, y, '#6aff88', 30);
+    const prev = this.baseHp;
+    this.baseHp = Math.min(this.baseMaxHp, this.baseHp + amount);
+    const gained = this.baseHp - prev;
+    if (gained > 0) {
+      audioEngine.playSfx('sfx_water_splash', { x, playbackRate: 1.15, volume: 0.7, cooldownMs: 65 });
+      this.addFloatingText(`+${gained} HP`, x, y, '#6aff88', 30);
+    }
   }
 
   private syncBossMusic(): void {
@@ -512,7 +516,7 @@ export class Game {
           this.waitingNextWave = false;
           const clearBonus = 25 + (this.waveIndex + 1) * 8;
           this.awardGold(clearBonus, GAME_WIDTH * 0.5, 420, true);
-          this.addFloatingText(`+${clearBonus} 🪙 ВОЛНА ПРОЙДЕНА`, GAME_WIDTH * 0.5, 380, '#ffe36e', 30);
+          this.addFloatingText(`+${clearBonus} ЗОЛОТА`, GAME_WIDTH * 0.5, 380, '#ffe36e', 30);
 
           this.waveIndex++;
           if (this.waveIndex >= WAVES.length) {
@@ -847,7 +851,7 @@ export class Game {
     const refund = this.getDismissRefund(g);
     audioEngine.playSfx('sfx_guardian_drag', { x: pos.x, playbackRate: 0.85, volume: 0.8 });
     this.awardGold(refund, pos.x, pos.y - 30, true);
-    this.addFloatingText(`+${refund} 🪙`, pos.x, pos.y - 80, '#ffe48a', 30);
+    this.addFloatingText(`+${refund} ЗОЛОТА`, pos.x, pos.y - 80, '#ffe48a', 30);
   }
 
   private updateMergeAnimations(dt: number): void {
@@ -1889,7 +1893,7 @@ export class Game {
           this.dragonBookOpen = true;
           this.dragonBookOpenedFromPause = true;
         } else if (this.hitRect(p, this.modalConceptsBtnRect)) {
-          window.open('./concepts.html', '_blank');
+          window.location.assign('./concepts.html');
         } else if (this.hitRect(p, this.modalMusicBtnRect)) {
           audioEngine.setMusicEnabled(!audioEngine.musicEnabled);
           audioEngine.playSfx('sfx_tile_swap', { x: p.x });
@@ -1925,7 +1929,7 @@ export class Game {
         return;
       }
       if (this.hitRect(p, this.conceptsBtnRect)) {
-        window.open('./concepts.html', '_blank');
+        window.location.assign('./concepts.html');
         return;
       }
       if (this.hitRect(p, this.speedBtnRect)) {
@@ -2220,33 +2224,28 @@ export class Game {
     for (const slot of LIVING_SLOTS) {
       const pos = this.getSlotPos(slot.index);
       if (!slot.isCombat) {
-        // Diegetic mossy rune circle in sunlit meadow
+        // Hand-painted sanctuary stone nest with glowing emerald-gold rune dots
+        this.drawSprite(this.assets.stonePedestal, pos.x, pos.y + 4, 136, 92, 0.5, 0.5);
         ctx.save();
-        ctx.fillStyle = 'rgba(34, 48, 28, 0.58)';
-        ctx.strokeStyle = 'rgba(205, 224, 145, 0.72)';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(130, 240, 145, 0.52)';
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.ellipse(pos.x, pos.y + 4, 62, 31, 0, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.ellipse(pos.x, pos.y + 4, 58, 28, 0, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(255, 226, 130, 0.35)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(pos.x, pos.y + 4, 46, 22, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 232, 128, 0.72)';
+        for (let r = 0; r < 8; r++) {
+          const ang = (Math.PI * 2 * r) / 8 + this.totalTime * 0.25;
+          const rx = pos.x + Math.cos(ang) * 52;
+          const ry = pos.y + 4 + Math.sin(ang) * 24;
+          ctx.beginPath();
+          ctx.arc(rx, ry, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       } else if (slot.index >= 6) {
-        // 2 extra carved stone overlook pedestals
-        ctx.save();
-        ctx.fillStyle = 'rgba(68, 66, 72, 0.88)';
-        ctx.strokeStyle = '#c8ba9b';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.ellipse(pos.x, pos.y + 4, 58, 29, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
+        // 2 extra hand-painted stone combat pedestals on flat grass overlooks
+        this.drawSprite(this.assets.stonePedestal, pos.x, pos.y + 4, 146, 100, 0.5, 0.5);
       }
     }
 
@@ -2675,15 +2674,8 @@ export class Game {
     this.drawSprite(this.assets.iconSkull, 225, 61, 44, 44);
     this.drawOutlinedText(`${Math.min(this.waveIndex + 1, 10)}/10`, 256, 70, '#ffd98e', 27, 'left');
 
-    // Gold Coin Counter
-    ctx.fillStyle = '#ffd54a';
-    ctx.strokeStyle = '#704400';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(415, 60, 20, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    this.drawOutlinedText('🪙', 415, 68, '#fff7c2', 22, 'center');
+    // Glossy Gold Coin Counter
+    this.drawGoldCoin(415, 60, 20);
     this.drawOutlinedText(`${this.gold}`, 446, 71, '#ffe47a', 32, 'left');
 
     // x2 Speed button
@@ -2817,7 +2809,8 @@ export class Game {
     const bob = Math.sin(this.totalTime * 4) * 4;
     this.drawSprite(this.assets.eggGlowing, sb.x + 68, sb.y + 72 + bob, 76, 94);
     this.drawOutlinedText('SUMMON', sb.x + 250, sb.y + 66, '#ffffff', 42, 'center');
-    this.drawOutlinedText(`🪙 ${cost}`, sb.x + 250, sb.y + 112, canAfford ? '#fff4b8' : '#ff9988', 30, 'center');
+    this.drawGoldCoin(sb.x + 214, sb.y + 102, 16);
+    this.drawOutlinedText(`${cost}`, sb.x + 238, sb.y + 112, canAfford ? '#fff4b8' : '#ff9988', 30, 'left');
 
     // 6-pip Blessed Egg Meter inside Summon button
     const pipW = 34;
@@ -2850,7 +2843,8 @@ export class Game {
       ctx.fill();
       ctx.stroke();
       this.drawOutlinedText('ОТПУСТИТЬ', rb.x + rb.w * 0.5, rb.y + 54, '#ffffff', 24, 'center');
-      this.drawOutlinedText(`+${refund} 🪙 (60%)`, rb.x + rb.w * 0.5, rb.y + 94, '#ffe885', 22, 'center');
+      this.drawGoldCoin(rb.x + 66, rb.y + 86, 13);
+      this.drawOutlinedText(`+${refund} (60%)`, rb.x + 86, rb.y + 94, '#ffe885', 22, 'left');
     } else {
       ctx.fillStyle = 'rgba(26, 20, 15, 0.85)';
       ctx.strokeStyle = '#7a603a';
@@ -2867,10 +2861,45 @@ export class Game {
     ctx.restore();
   }
 
+  private drawGoldCoin(x: number, y: number, r: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    const grad = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.15, x, y, r);
+    grad.addColorStop(0, '#fff7b2');
+    grad.addColorStop(0.55, '#ffd038');
+    grad.addColorStop(1, '#c96f05');
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = '#6b3d00';
+    ctx.lineWidth = Math.max(2, r * 0.16);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 245, 175, 0.75)';
+    ctx.lineWidth = Math.max(1.5, r * 0.1);
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.66, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff5b8';
+    ctx.beginPath();
+    ctx.moveTo(x, y - r * 0.38);
+    ctx.lineTo(x + r * 0.24, y);
+    ctx.lineTo(x, y + r * 0.38);
+    ctx.lineTo(x - r * 0.24, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
   private renderCompactInspector(): void {
     const g = this.guardians.find((item) => item.id === this.selectedTrioIds[0] && item.state === 'active');
     if (!g) return;
     const ctx = this.ctx;
+    const selPos = this.getSlotPos(g.slotIndex);
+    this.inspectorRect.y = selPos.y > 1180 ? 122 : 1516;
+    this.inspectorCloseBtnRect.y = this.inspectorRect.y + 12;
     const r = this.inspectorRect;
     const spec = this.getGuardianSpec(g);
     const stats = this.getGuardianCombatStats(g);

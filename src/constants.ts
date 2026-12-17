@@ -79,14 +79,14 @@ export const LIVING_SLOTS: SlotDef[] = [
   { index: 3, uv: { x: 0.476, y: 0.328 }, isCombat: true, label: 'Центр Долины' },
   { index: 4, uv: { x: 0.270, y: 0.376 }, isCombat: true, label: 'Западный Поворот' },
   { index: 5, uv: { x: 0.478, y: 0.435 }, isCombat: true, label: 'Нижний Брод' },
-  { index: 6, uv: { x: 0.182, y: 0.295 }, isCombat: true, label: 'Лесной Бастион' },
-  { index: 7, uv: { x: 0.768, y: 0.355 }, isCombat: true, label: 'Уступ Водопада' },
-  { index: 8, uv: { x: 0.215, y: 0.602 }, isCombat: false, label: 'Гнездо I' },
-  { index: 9, uv: { x: 0.395, y: 0.588 }, isCombat: false, label: 'Гнездо II' },
-  { index: 10, uv: { x: 0.575, y: 0.612 }, isCombat: false, label: 'Гнездо III' },
-  { index: 11, uv: { x: 0.205, y: 0.736 }, isCombat: false, label: 'Гнездо IV' },
-  { index: 12, uv: { x: 0.385, y: 0.722 }, isCombat: false, label: 'Гнездо V' },
-  { index: 13, uv: { x: 0.565, y: 0.746 }, isCombat: false, label: 'Гнездо VI' },
+  { index: 6, uv: { x: 0.438, y: 0.090 }, isCombat: true, label: 'Северный Холм' },
+  { index: 7, uv: { x: 0.295, y: 0.512 }, isCombat: true, label: 'Южный Поворот' },
+  { index: 8, uv: { x: 0.340, y: 0.565 }, isCombat: false, label: 'Гнездо I' },
+  { index: 9, uv: { x: 0.475, y: 0.625 }, isCombat: false, label: 'Гнездо II' },
+  { index: 10, uv: { x: 0.355, y: 0.668 }, isCombat: false, label: 'Гнездо III' },
+  { index: 11, uv: { x: 0.535, y: 0.715 }, isCombat: false, label: 'Гнездо IV' },
+  { index: 12, uv: { x: 0.375, y: 0.785 }, isCombat: false, label: 'Гнездо V' },
+  { index: 13, uv: { x: 0.545, y: 0.810 }, isCombat: false, label: 'Гнездо VI' },
 ];
 
 export const COMBAT_SLOT_COUNT = 8;
