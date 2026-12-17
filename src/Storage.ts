@@ -76,7 +76,7 @@ class GameStorage {
 
   recordVictory(): void {
     this.data.victories += 1;
-    this.data.bestWave = 8;
+    this.data.bestWave = 10;
     this.persist();
   }
 }

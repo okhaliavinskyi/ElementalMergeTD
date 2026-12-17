@@ -5,12 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc --noEmit",
     "build": "tsc && vite build",
     "prepare:assets": "node scripts/prepare-assets.mjs",
+    "deploy:dry-run": "node scripts/deploy-cloudflare.mjs --dry-run",
+    "deploy": "node scripts/deploy-cloudflare.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {
     "typescript": "^5.7.2",
-    "vite": "^6.0.5"
+    "vite": "^6.0.5",
+    "wrangler": "^4.175.0"
   }
 }

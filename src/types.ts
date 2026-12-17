@@ -2,7 +2,7 @@ import type { DragonT2Id, MergeKey } from './DragonRegistry';
 
 export type ElementType = 'fire' | 'water' | 'nature' | 'light' | 'dark';
 
-export type TileKind = ElementType | 'stone';
+export type DragonRank = 1 | 2 | 3 | 4;
 
 export type EnemyKind = 'slime' | 'imp' | 'shield_knight' | 'stone_golem' | 'magma_golem';
 
@@ -21,21 +21,7 @@ export interface SpriteAsset {
   sourceHeight?: number;
 }
 
-export interface Match3Cell {
-  row: number;
-  col: number;
-  kind: TileKind;
-  x: number;
-  y: number;
-  targetX: number;
-  targetY: number;
-  scale: number;
-  alpha: number;
-  removing: boolean;
-}
-
-export interface ManaOrbParticle {
-  element: ElementType;
+export interface GoldCoinParticle {
   startX: number;
   startY: number;
   ctrlX: number;
@@ -46,19 +32,18 @@ export interface ManaOrbParticle {
   duration: number;
   amount: number;
   size: number;
-  trailTimer: number;
 }
 
 export interface Guardian {
   id: number;
-  padIndex: number;
+  slotIndex: number;
   element: ElementType;
   secondaryElement?: ElementType;
   dragonId?: DragonT2Id;
-  tier: 1 | 2;
-  stars: number; // 0 for T1 or base T2, 1+ for T2★
+  rank: DragonRank;
   state: 'egg' | 'hatching' | 'active';
   stateTimer: number;
+  stunTimer: number;
   attackCooldown: number;
   attackAnimTimer: number;
   attackAnimDuration: number;
@@ -81,12 +66,12 @@ export interface Guardian {
 
 export interface MergeVfxEntity {
   id: number;
-  padIndex: number;
+  slotIndex: number;
   mergeKey: MergeKey;
   resultDragonId: DragonT2Id;
+  targetRank: DragonRank;
   elA: ElementType;
   elB: ElementType;
-  stars: number;
   t: number;
   duration: number;
   peakFlashTriggered: boolean;
@@ -113,6 +98,7 @@ export interface Enemy {
   speed: number;
   armor: number;
   baseDamage: number;
+  goldReward: number;
   pathDist: number;
   x: number;
   y: number;
@@ -143,7 +129,7 @@ export interface Projectile {
   element: ElementType;
   secondaryElement?: ElementType;
   dragonId?: DragonT2Id;
-  tier: 1 | 2;
+  rank: DragonRank;
   x: number;
   y: number;
   vx: number;
@@ -188,7 +174,6 @@ export interface VfxEffect {
     | 'vortex_abyssal'
     | 'firework_burst'
     | 'hatch_glow'
-    | 'tile_match_glow'
     | 'ring'
     | 'egg_beam'
     | 'egg_shell_fade'

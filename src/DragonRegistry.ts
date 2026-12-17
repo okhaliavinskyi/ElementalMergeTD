@@ -1,4 +1,4 @@
-import { ElementType } from './types';
+import { DragonRank, ElementType, Guardian } from './types';
 
 export type BaseElement = ElementType;
 
@@ -154,7 +154,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#ffaa3b',
     damage: 85,
     cooldown: 0.9,
-    range: 490,
+    range: 325,
     attackStyle: 'beam_fire',
     aoeRadius: 130,
     burnDps: 18,
@@ -175,7 +175,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#9be7ff',
     damage: 65,
     cooldown: 0.85,
-    range: 480,
+    range: 315,
     attackStyle: 'beam_frost',
     aoeRadius: 120,
     slowStrength: 0.5,
@@ -193,13 +193,13 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'nature',
     nameRu: 'Изумрудный Дракон',
     shortAbilityRu: 'Тройной залп шипов + Яд + Лечение',
-    descriptionRu: 'Залп из 3 шипов (55×3), сильный яд и +1 HP базы каждые 12 атак.',
+    descriptionRu: 'Залп из 3 шипов (55×3), сильный яд и +1 HP замка каждые 12 атак.',
     color: '#42d65c',
     secondaryColor: '#9dff73',
     damage: 55,
     shotsPerAttack: 3,
     cooldown: 0.7,
-    range: 495,
+    range: 385,
     attackStyle: 'triple_thorn',
     poisonDps: 16,
     poisonDuration: 3.5,
@@ -215,12 +215,12 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'light',
     nameRu: 'Сияющий Дракон',
     shortAbilityRu: 'Цепная молния (5 целей) + Аура +15%',
-    descriptionRu: 'Цепная молния по 5 врагам (75 ур.) + аура ускорения +15% соседним башням.',
+    descriptionRu: 'Цепная молния по 5 врагам (75 ур.) + аура ускорения +15% соседним стражам.',
     color: '#ffd94a',
     secondaryColor: '#fff6a6',
     damage: 75,
     cooldown: 0.85,
-    range: 525,
+    range: 465,
     attackStyle: 'chain_light',
     chainTargets: 5,
     neighborHasteBonus: 0.15,
@@ -241,7 +241,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#e2a3ff',
     damage: 145,
     cooldown: 1.0,
-    range: 500,
+    range: 445,
     attackStyle: 'dark_orb',
     armorPenetration: 1.0,
     bossBonusMult: 2.0,
@@ -264,7 +264,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#48c8ff',
     damage: 78,
     cooldown: 0.85,
-    range: 490,
+    range: 325,
     attackStyle: 'steam_geyser',
     aoeRadius: 125,
     slowStrength: 0.4,
@@ -289,7 +289,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#58df5e',
     damage: 72,
     cooldown: 0.8,
-    range: 495,
+    range: 370,
     attackStyle: 'wildfire_spores',
     aoeRadius: 120,
     burnDps: 14,
@@ -314,7 +314,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#ffe45e',
     damage: 90,
     cooldown: 0.85,
-    range: 525,
+    range: 460,
     attackStyle: 'solar_chain',
     chainTargets: 3,
     aoeRadius: 95,
@@ -337,7 +337,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#a24dff',
     damage: 125,
     cooldown: 0.95,
-    range: 500,
+    range: 390,
     attackStyle: 'shadowflame_bolt',
     armorPenetration: 1.0,
     bossBonusMult: 1.8,
@@ -356,12 +356,12 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryElement: 'nature',
     nameRu: 'Дракон Лагуны',
     shortAbilityRu: 'Вихрь с лепестками + Лечебная искра',
-    descriptionRu: 'Вихрь (68 AoE): замедление 45%, яд и +1 HP базы каждые 10 залпов.',
+    descriptionRu: 'Вихрь (68 AoE): замедление 45%, яд и +1 HP замка каждые 10 залпов.',
     color: '#2fd0c8',
     secondaryColor: '#56e074',
     damage: 68,
     cooldown: 0.8,
-    range: 490,
+    range: 325,
     attackStyle: 'lagoon_vortex',
     aoeRadius: 115,
     slowStrength: 0.45,
@@ -386,7 +386,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#ffe76b',
     damage: 74,
     cooldown: 0.8,
-    range: 520,
+    range: 455,
     attackStyle: 'aurora_chain',
     chainTargets: 4,
     freezeChance: 1.0,
@@ -408,7 +408,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#9b52ff',
     damage: 95,
     cooldown: 0.9,
-    range: 495,
+    range: 330,
     attackStyle: 'abyssal_vortex',
     aoeRadius: 120,
     slowStrength: 0.55,
@@ -432,7 +432,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#ffe259',
     damage: 62,
     cooldown: 0.65,
-    range: 505,
+    range: 395,
     attackStyle: 'sunbloom_ray',
     poisonDps: 14,
     poisonDuration: 3.0,
@@ -455,7 +455,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#a654ff',
     damage: 98,
     cooldown: 0.8,
-    range: 500,
+    range: 390,
     attackStyle: 'nightshade_thorn',
     armorPenetration: 1.0,
     poisonDps: 16,
@@ -478,7 +478,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     secondaryColor: '#b760ff',
     damage: 115,
     cooldown: 0.85,
-    range: 525,
+    range: 490,
     attackStyle: 'eclipse_chain',
     chainTargets: 4,
     armorPenetration: 1.0,
@@ -520,15 +520,145 @@ export function getDragonById(id: DragonT2Id): DragonT2Spec {
   return DRAGON_T2_REGISTRY[id];
 }
 
-export function getMergePreviewText(elA: BaseElement, elB: BaseElement): string {
-  const spec = getDragonByMergePair(elA, elB);
-  return `${ELEMENT_NAMES_RU[elA]} + ${ELEMENT_NAMES_RU[elB]} → ${spec.nameRu} T2`;
+export const RANK_DAMAGE_MULT: Record<DragonRank, number> = {
+  1: 1.0,
+  2: 1.0,
+  3: 2.35,
+  4: 5.2,
+};
+
+export const RANK_COOLDOWN_MULT: Record<DragonRank, number> = {
+  1: 1.0,
+  2: 1.0,
+  3: 0.9,
+  4: 0.82,
+};
+
+export const RANK_RANGE_MULT: Record<DragonRank, number> = {
+  1: 1.0,
+  2: 1.0,
+  3: 1.12,
+  4: 1.22,
+};
+
+export interface TrioMergeResult {
+  targetRank: DragonRank;
+  dragonId: DragonT2Id;
+  spec: DragonT2Spec;
+  mergeKey: MergeKey;
+  elA: BaseElement;
+  elB: BaseElement;
 }
 
-export function getEffectiveDps(spec: DragonT2Spec, stars: number, hasteMult = 1): number {
-  const starMult = 1 + stars * 0.5;
+/**
+ * Evaluates whether 3 active guardians can merge and returns the resulting dragon spec & rank.
+ * - Rank I (3x): A+A+A -> Mono Rank II; A+A+B (any order) -> Hybrid(A,B) Rank II.
+ * - Rank II/III (3x): X+X+X -> X (Rank+1); Mono(A)+Mono(A)+Mono(B) -> Hybrid(A,B) (Rank+1);
+ *   X+X+Y where X and Y share at least one element -> X (Rank+1).
+ */
+export function getTrioMergeResult(a: Guardian, b: Guardian, c: Guardian): TrioMergeResult | null {
+  if (a.id === b.id || a.id === c.id || b.id === c.id) return null;
+  if (a.state !== 'active' || b.state !== 'active' || c.state !== 'active') return null;
+  if (a.rank !== b.rank || a.rank !== c.rank || a.rank >= 4) return null;
+
+  const targetRank = (a.rank + 1) as DragonRank;
+
+  if (a.rank === 1) {
+    const counts = new Map<BaseElement, number>();
+    for (const g of [a, b, c]) {
+      counts.set(g.element, (counts.get(g.element) ?? 0) + 1);
+    }
+    if (counts.size === 1) {
+      const el = a.element;
+      const spec = getDragonById(el);
+      return { targetRank, dragonId: spec.id, spec, mergeKey: `${el}_${el}` as MergeKey, elA: el, elB: el };
+    }
+    if (counts.size === 2) {
+      let major: BaseElement = a.element;
+      let minor: BaseElement = a.element;
+      for (const [el, cnt] of counts.entries()) {
+        if (cnt === 2) major = el;
+        else minor = el;
+      }
+      const spec = getDragonByMergePair(major, minor);
+      const mergeKey = normalizeMergeKey(major, minor);
+      return { targetRank, dragonId: spec.id, spec, mergeKey, elA: major, elB: minor };
+    }
+    return null;
+  }
+
+  // Rank II -> III or Rank III -> IV
+  const idA = (a.dragonId ?? a.element) as DragonT2Id;
+  const idB = (b.dragonId ?? b.element) as DragonT2Id;
+  const idC = (c.dragonId ?? c.element) as DragonT2Id;
+
+  const idCounts = new Map<DragonT2Id, number>();
+  for (const id of [idA, idB, idC]) {
+    idCounts.set(id, (idCounts.get(id) ?? 0) + 1);
+  }
+
+  if (idCounts.size === 1) {
+    const spec = getDragonById(idA);
+    return {
+      targetRank,
+      dragonId: spec.id,
+      spec,
+      mergeKey: spec.mergeKey,
+      elA: spec.recipe[0],
+      elB: spec.recipe[1],
+    };
+  }
+
+  if (idCounts.size === 2) {
+    let majorId: DragonT2Id = idA;
+    let minorId: DragonT2Id = idA;
+    for (const [id, cnt] of idCounts.entries()) {
+      if (cnt === 2) majorId = id;
+      else minorId = id;
+    }
+    const majorSpec = getDragonById(majorId);
+    const minorSpec = getDragonById(minorId);
+
+    // 2 Mono A + 1 Mono B -> Hybrid(A, B) at next rank
+    if (!majorSpec.isHybrid && !minorSpec.isHybrid) {
+      const hybridSpec = getDragonByMergePair(majorSpec.primaryElement, minorSpec.primaryElement);
+      return {
+        targetRank,
+        dragonId: hybridSpec.id,
+        spec: hybridSpec,
+        mergeKey: normalizeMergeKey(majorSpec.primaryElement, minorSpec.primaryElement),
+        elA: majorSpec.primaryElement,
+        elB: minorSpec.primaryElement,
+      };
+    }
+
+    // Shared element ascension: 2x Hybrid(X) + 1x compatible Y -> X at next rank
+    const sharesElement = majorSpec.elements.some((el) => minorSpec.elements.includes(el));
+    if (sharesElement) {
+      return {
+        targetRank,
+        dragonId: majorSpec.id,
+        spec: majorSpec,
+        mergeKey: majorSpec.mergeKey,
+        elA: majorSpec.recipe[0],
+        elB: majorSpec.recipe[1],
+      };
+    }
+  }
+
+  return null;
+}
+
+export function getMergePreviewText(spec: DragonT2Spec, targetRank: DragonRank): string {
+  const roman = targetRank === 2 ? 'II' : targetRank === 3 ? 'III' : 'IV';
+  return `→ ${spec.nameRu} ${roman}`;
+}
+
+export function getEffectiveDps(spec: DragonT2Spec, rank: DragonRank = 2, hasteMult = 1): number {
+  const dmgMult = RANK_DAMAGE_MULT[rank];
+  const cdMult = RANK_COOLDOWN_MULT[rank];
   const shots = spec.shotsPerAttack ?? 1;
   const critAvg = spec.critChance && spec.critMult ? 1 + spec.critChance * (spec.critMult - 1) : 1;
-  const effectiveCooldown = spec.cooldown / Math.max(0.5, hasteMult);
-  return Math.round(((spec.damage * shots * starMult * critAvg) / effectiveCooldown) * 10) / 10;
+  const effectiveCooldown = (spec.cooldown * cdMult) / Math.max(0.5, hasteMult);
+  return Math.round(((spec.damage * dmgMult * shots * critAvg) / effectiveCooldown) * 10) / 10;
 }

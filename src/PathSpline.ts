@@ -57,6 +57,10 @@ export class PathSpline {
     };
   }
 
+  getSamples(): readonly Vec2[] {
+    return this.samples;
+  }
+
   getPointAtDistance(dist: number): { x: number; y: number; dx: number } {
     if (dist <= 0) {
       const a = this.samples[0];

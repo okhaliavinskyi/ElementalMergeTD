@@ -3,7 +3,14 @@ dist/
 public-dist/
 .wrangler/
 .DS_Store
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
 GEMINI_OUTPUTS/
-GEMINI_5_INPUT/
+GEMINI_5_INPUT/*
+!GEMINI_5_INPUT/PROMPTS.md
+!GEMINI_5_INPUT/00_LAYOUT_REFS/
 *.mp4
 *.zip

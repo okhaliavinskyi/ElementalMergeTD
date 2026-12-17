@@ -9,16 +9,14 @@ import {
   MONO_T2_IDS,
 } from './DragonRegistry';
 import { SpriteSheetAutoSlicer } from './SpriteSheetAutoSlicer';
-import { ElementType, EnemyKind, SpriteAsset, TileKind } from './types';
+import { ElementType, EnemyKind, SpriteAsset } from './types';
 
 export interface GameAssets {
   arenaBgFull: HTMLImageElement;
-  boardBg7x7: SpriteAsset;
   gameLogo: HTMLImageElement;
   victoryBanner: HTMLImageElement;
 
-  tiles: Record<TileKind, SpriteAsset>;
-  mana: Record<ElementType, SpriteAsset>;
+  elementIcons: Record<ElementType, SpriteAsset>;
   hudEggs: Record<ElementType, SpriteAsset>;
   hudEggsCharged: Record<ElementType, SpriteAsset>;
 
@@ -291,8 +289,6 @@ function buildCombatFramesFromMergeSheet(mergeFrames: SpriteAsset[]): SpriteAsse
 export async function loadAllAssets(): Promise<GameAssets> {
   const [
     arenaBgFull,
-    boardBgRaw,
-    sheet03,
     sheet04,
     sheet05,
     sheet06,
@@ -325,8 +321,6 @@ export async function loadAllAssets(): Promise<GameAssets> {
     mergeRawImages,
   ] = await Promise.all([
     loadImage('assets/01_td_arena_bg_full.webp'),
-    loadImage('assets/02_match3_board_bg_7x7.webp'),
-    loadImage('assets/03_tiles_and_mana_sheet.webp'),
     loadImage('assets/04_guardians_tier1_sheet.webp'),
     loadImage('assets/05_enemies_sheet.webp'),
     loadImage('assets/06_guardians_tier2_sheet.webp'),
@@ -360,26 +354,6 @@ export async function loadAllAssets(): Promise<GameAssets> {
     audioEngine.preloadAll(),
   ]);
 
-  const boardBg7x7 = SpriteSheetAutoSlicer.sliceRectWithTrim(boardBgRaw, 0, 0, 1, 1, 16);
-
-  // 03_tiles_and_mana_sheet.png
-  const tiles: Record<TileKind, SpriteAsset> = {
-    fire: SpriteSheetAutoSlicer.sliceRectWithTrim(sheet03, 0, 0, 1 / 3, 0.25),
-    water: SpriteSheetAutoSlicer.sliceRectWithTrim(sheet03, 1 / 3, 0, 2 / 3, 0.25),
-    nature: SpriteSheetAutoSlicer.sliceRectWithTrim(sheet03, 2 / 3, 0, 1, 0.25),
-    light: SpriteSheetAutoSlicer.sliceRectWithTrim(sheet03, 0, 0.25, 1 / 3, 0.5),
-    dark: SpriteSheetAutoSlicer.sliceRectWithTrim(sheet03, 1 / 3, 0.25, 2 / 3, 0.5),
-    stone: SpriteSheetAutoSlicer.sliceRectWithTrim(sheet03, 2 / 3, 0.25, 1, 0.5),
-  };
-
-  const mana: Record<ElementType, SpriteAsset> = {
-    fire: SpriteSheetAutoSlicer.sliceRectWithTrim(sheet03, 0, 0.5, 1 / 3, 0.75),
-    water: SpriteSheetAutoSlicer.sliceRectWithTrim(sheet03, 1 / 3, 0.5, 2 / 3, 0.75),
-    nature: SpriteSheetAutoSlicer.sliceRectWithTrim(sheet03, 2 / 3, 0.5, 1, 0.75),
-    light: SpriteSheetAutoSlicer.sliceRectWithTrim(sheet03, 0.22, 0.75, 0.48, 1.0),
-    dark: SpriteSheetAutoSlicer.sliceRectWithTrim(sheet03, 0.52, 0.75, 0.78, 1.0),
-  };
-
   // 11_hud_mana_eggs_sheet.png (5x2)
   const s11 = SpriteSheetAutoSlicer.sliceGrid(sheet11, 5, 2, 10);
   const hudEggs: Record<ElementType, SpriteAsset> = {
@@ -389,6 +363,7 @@ export async function loadAllAssets(): Promise<GameAssets> {
     light: s11[3],
     dark: s11[4],
   };
+  const elementIcons = hudEggs;
   const hudEggsCharged: Record<ElementType, SpriteAsset> = {
     fire: s11[5],
     water: s11[6],
@@ -561,11 +536,9 @@ export async function loadAllAssets(): Promise<GameAssets> {
 
   return {
     arenaBgFull,
-    boardBg7x7,
     gameLogo,
     victoryBanner,
-    tiles,
-    mana,
+    elementIcons,
     hudEggs,
     hudEggsCharged,
     eggGlowing,
