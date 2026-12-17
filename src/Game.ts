@@ -5,6 +5,7 @@ import {
   BLESSED_SUMMON_INTERVAL,
   COMBAT_SLOT_COUNT,
   DISMISS_REFUND_RATE,
+  ELEMENTAL_LORD_AURA_BONUS,
   ELEMENT_COLORS,
   ELEMENTS,
   GAME_HEIGHT,
@@ -13,6 +14,7 @@ import {
   LIVING_SLOTS,
   MAX_SUMMON_COST,
   PASSIVE_GOLD_PER_SEC,
+  RANK_R1_EQUIVALENT,
   RANK_ROMAN,
   STARTING_GOLD,
   SUMMON_COST_STEP,
@@ -26,12 +28,15 @@ import {
   ELEMENT_NAMES_RU,
   getDragonById,
   getEffectiveDps,
+  getGuardianElements,
+  getGuardianSpeciesId,
   getMergePreviewText,
-  getTrioMergeResult,
+  getPhase1SynthesisResult,
+  getPhase2AscensionResult,
+  MergeResultInfo,
   RANK_COOLDOWN_MULT,
   RANK_DAMAGE_MULT,
   RANK_RANGE_MULT,
-  TrioMergeResult,
 } from './DragonRegistry';
 import { PathSpline } from './PathSpline';
 import { Storage } from './Storage';
@@ -57,6 +62,27 @@ interface Rect {
   y: number;
   w: number;
   h: number;
+}
+
+type PairInteraction =
+  | {
+      kind: 'merge_ready';
+      participants: Guardian[];
+      result: MergeResultInfo;
+      glow: 'gold' | 'dual';
+    }
+  | {
+      kind: 'ambiguous_pair';
+      options: { partner: Guardian; result: MergeResultInfo }[];
+    }
+  | { kind: 'swap' };
+
+interface SmartMergeAction {
+  participants: Guardian[];
+  targetSlot: number;
+  result: MergeResultInfo;
+  labelTop: string;
+  labelBottom: string;
 }
 
 export class Game {
@@ -107,7 +133,9 @@ export class Game {
     y: number;
     moved: boolean;
   } | null = null;
-  private selectedTrioIds: number[] = [];
+  private selectedIds: number[] = [];
+  private pendingMergeTargetSlot: number | null = null;
+  private pickerCancelBtnRect: Rect = { x: GAME_WIDTH - 96, y: 122, w: 72, h: 48 };
   private dragonBookOpen = false;
   private dragonBookSelectedId: DragonT2Id = 'fire_water';
   private dragonBookOpenedFromPause = false;
@@ -211,12 +239,13 @@ export class Game {
     this.idleTimer = 0;
     this.victoryAnimTimer = 0;
     this.fireworkTimer = 0;
-    this.selectedTrioIds = [];
+    this.selectedIds = [];
+    this.pendingMergeTargetSlot = null;
     this.draggingGuardian = null;
     this.dragonBookOpen = false;
 
     // Seed 1 starter Fire hatchling on an S-bend combat pedestal so the player sees immediate combat
-    this.guardians.push(this.createGuardian('fire', 4, 1, 'active'));
+    this.guardians.push(this.createGuardian('fire', 4, 1, 'active', undefined, BASE_SUMMON_COST));
 
     audioEngine.switchMusic('amb_arena_loop', 0.8);
     this.addFloatingText('ВОЛНА 1/10', GAME_WIDTH * 0.5, 220, '#ffe885', 46);
@@ -227,7 +256,8 @@ export class Game {
     slotIndex: number,
     rank: DragonRank = 1,
     state: 'egg' | 'hatching' | 'active' = 'egg',
-    dragonId?: DragonT2Id
+    dragonId?: DragonT2Id,
+    investedGold?: number
   ): Guardian {
     const spec = rank >= 2 ? getDragonById(dragonId ?? el) : null;
     return {
@@ -250,6 +280,7 @@ export class Game {
       flipX: false,
       recoil: 0,
       victoryJumpPhase: Math.random() * Math.PI * 2,
+      investedGold: investedGold ?? BASE_SUMMON_COST * RANK_R1_EQUIVALENT[rank],
     };
   }
 
@@ -317,9 +348,9 @@ export class Game {
 
   private pickSummonElement(): ElementType {
     const occupiedCount = this.guardians.length + this.activeMergeAnimations.length;
-    const anyMergeExists = this.findAutoBestTrio() !== null;
+    const anyMergeExists = this.anyMergePossibleOnBoard();
 
-    // Board-fullness Pity: if >= 10 slots occupied and no 3-merge exists, guarantee an element that helps form a trio
+    // Board-fullness Pity: if >= 10 slots occupied and no merge exists, guarantee an element that helps form a synthesis
     if (occupiedCount >= 10 && !anyMergeExists) {
       const r1Counts = new Map<ElementType, number>();
       for (const g of this.guardians) {
@@ -327,7 +358,6 @@ export class Game {
           r1Counts.set(g.element, (r1Counts.get(g.element) ?? 0) + 1);
         }
       }
-      // Prefer completing a pair (2 -> 3) or pairing a singleton (1 -> 2)
       let bestEl: ElementType | null = null;
       let bestCount = 0;
       for (const [el, cnt] of r1Counts.entries()) {
@@ -340,13 +370,77 @@ export class Game {
     }
 
     if (this.elementBag.length === 0) {
-      this.elementBag = [...ELEMENTS];
+      // 15-card triple bag: 3 copies of each of the 5 elements so 3xA Pure Synthesis is naturally possible
+      this.elementBag = [...ELEMENTS, ...ELEMENTS, ...ELEMENTS];
       for (let i = this.elementBag.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [this.elementBag[i], this.elementBag[j]] = [this.elementBag[j], this.elementBag[i]];
       }
     }
     return this.elementBag.pop()!;
+  }
+
+  /**
+   * Smart Mirror Egg selection for Blessed Summons & Stone Golem Boss Trophies:
+   * Duplicates an existing unpaired Rank II (or Rank III) species on the board so it helps complete
+   * Phase 2 Species Ascension instead of cluttering the 14 slots with random unpaired species.
+   */
+  private pickSmartMirrorSpecies(): DragonT2Id {
+    const r2Counts = new Map<DragonT2Id, { count: number; onCombat: boolean }>();
+    const r3Counts = new Map<DragonT2Id, { count: number; onCombat: boolean }>();
+
+    const record = (map: Map<DragonT2Id, { count: number; onCombat: boolean }>, id: DragonT2Id, slotIndex: number) => {
+      const prev = map.get(id) ?? { count: 0, onCombat: false };
+      map.set(id, {
+        count: prev.count + 1,
+        onCombat: prev.onCombat || this.isSlotCombat(slotIndex),
+      });
+    };
+
+    for (const g of this.guardians) {
+      if (g.rank === 2) {
+        const id = getGuardianSpeciesId(g);
+        if (id) record(r2Counts, id, g.slotIndex);
+      } else if (g.rank === 3) {
+        const id = getGuardianSpeciesId(g);
+        if (id) record(r3Counts, id, g.slotIndex);
+      }
+    }
+    for (const m of this.activeMergeAnimations) {
+      if (m.targetRank === 2) record(r2Counts, m.resultDragonId, m.slotIndex);
+      else if (m.targetRank === 3) record(r3Counts, m.resultDragonId, m.slotIndex);
+    }
+
+    const unpairedR2 = [...r2Counts.entries()]
+      .filter(([, info]) => info.count % 2 === 1)
+      .sort((a, b) => {
+        if (a[1].onCombat !== b[1].onCombat) return a[1].onCombat ? -1 : 1;
+        return getEffectiveDps(getDragonById(b[0]), 2) - getEffectiveDps(getDragonById(a[0]), 2);
+      });
+    if (unpairedR2.length > 0) return unpairedR2[0][0];
+
+    const unpairedR3 = [...r3Counts.entries()]
+      .filter(([, info]) => info.count % 2 === 1)
+      .sort((a, b) => {
+        if (a[1].onCombat !== b[1].onCombat) return a[1].onCombat ? -1 : 1;
+        return getEffectiveDps(getDragonById(b[0]), 3) - getEffectiveDps(getDragonById(a[0]), 3);
+      });
+    if (unpairedR3.length > 0) return unpairedR3[0][0];
+
+    // Fallback: Pure Mono Rank II of the most abundant Rank I element on the board
+    const r1Counts = new Map<ElementType, number>();
+    for (const g of this.guardians) {
+      if (g.rank === 1) r1Counts.set(g.element, (r1Counts.get(g.element) ?? 0) + 1);
+    }
+    let bestEl: ElementType | null = null;
+    let bestCount = 0;
+    for (const [el, cnt] of r1Counts.entries()) {
+      if (cnt > bestCount) {
+        bestCount = cnt;
+        bestEl = el;
+      }
+    }
+    return bestEl ?? this.pickSummonElement();
   }
 
   private handleSummonClick(): void {
@@ -371,26 +465,39 @@ export class Game {
     const isBlessed = this.blessedCounter >= BLESSED_SUMMON_INTERVAL;
     if (isBlessed) this.blessedCounter = 0;
 
-    const el = this.pickSummonElement();
-    const rank: DragonRank = isBlessed ? 2 : 1;
     const pos = this.getSlotPos(slotIndex);
 
-    this.guardians.push(this.createGuardian(el, slotIndex, rank, 'egg', isBlessed ? el : undefined));
+    if (isBlessed) {
+      const mirrorId = this.pickSmartMirrorSpecies();
+      const spec = getDragonById(mirrorId);
+      this.guardians.push(this.createGuardian(spec.primaryElement, slotIndex, 2, 'egg', mirrorId, cost));
+      audioEngine.playSfx('sfx_egg_crack', { x: pos.x, volume: 0.9, cooldownMs: 65 });
+      this.vfx.push({
+        kind: 'egg_beam',
+        x: pos.x,
+        y: pos.y,
+        color: '#ffe55c',
+        size: 140,
+        t: 0,
+        duration: 0.72,
+      });
+      this.addFloatingText(`★ ЗЕРКАЛЬНЫЙ ПРИЗЫВ: ${spec.nameRu} II!`, pos.x, pos.y - 95, '#ffe55c', 28);
+      return;
+    }
+
+    const el = this.pickSummonElement();
+    this.guardians.push(this.createGuardian(el, slotIndex, 1, 'egg', undefined, cost));
     audioEngine.playSfx('sfx_egg_crack', { x: pos.x, volume: 0.9, cooldownMs: 65 });
 
     this.vfx.push({
       kind: 'egg_beam',
       x: pos.x,
       y: pos.y,
-      color: isBlessed ? '#ffe55c' : ELEMENT_COLORS[el],
-      size: isBlessed ? 140 : 110,
+      color: ELEMENT_COLORS[el],
+      size: 110,
       t: 0,
       duration: 0.72,
     });
-
-    if (isBlessed) {
-      this.addFloatingText('★ БЛАГОСЛОВЕННЫЙ РАСКЛАД II!', pos.x, pos.y - 95, '#ffe55c', 30);
-    }
   }
 
   private awardGold(amount: number, x: number, y: number, spawnCoins = true): void {
@@ -480,7 +587,7 @@ export class Game {
       const rescueSlot = this.findFreeSlotForSummon();
       if (rescueSlot !== -1) {
         const el = ELEMENTS[Math.floor(Math.random() * ELEMENTS.length)];
-        this.guardians.push(this.createGuardian(el, rescueSlot, 1, 'egg'));
+        this.guardians.push(this.createGuardian(el, rescueSlot, 1, 'egg', undefined, BASE_SUMMON_COST));
         const pos = this.getSlotPos(rescueSlot);
         this.addFloatingText('ДАР ЗАМКА!', pos.x, pos.y - 75, '#73ff9d', 28);
       }
@@ -647,15 +754,55 @@ export class Game {
   }
 
   private getGuardianCombatStats(g: Guardian): { damage: number; cooldown: number; range: number } {
+    const lordMult = this.isSlotCombat(g.slotIndex) ? this.getElementalLordDamageMult(g) : 1;
     if (g.rank === 1) {
-      return GUARDIAN_T1_STATS[g.element];
+      const base = GUARDIAN_T1_STATS[g.element];
+      return {
+        damage: Math.round(base.damage * lordMult),
+        cooldown: base.cooldown,
+        range: base.range,
+      };
     }
     const spec = this.getGuardianSpec(g)!;
     return {
-      damage: Math.round(spec.damage * RANK_DAMAGE_MULT[g.rank]),
+      damage: Math.round(spec.damage * RANK_DAMAGE_MULT[g.rank] * lordMult),
       cooldown: spec.cooldown * RANK_COOLDOWN_MULT[g.rank],
       range: Math.round(spec.range * RANK_RANGE_MULT[g.rank]),
     };
+  }
+
+  /**
+   * Computes active Elemental Lord Aura damage bonuses per element from Pure Mono-Guardians (rank >= 2)
+   * positioned on Road Combat Pedestals (slots 0..7).
+   */
+  private getActiveLordBonuses(): Record<ElementType, number> {
+    const bonuses: Record<ElementType, number> = {
+      fire: 0,
+      water: 0,
+      nature: 0,
+      light: 0,
+      dark: 0,
+    };
+    for (const g of this.guardians) {
+      if (g.state !== 'active' || g.rank < 2 || !this.isSlotCombat(g.slotIndex)) continue;
+      const spec = this.getGuardianSpec(g);
+      if (!spec || spec.isHybrid) continue;
+      const aura = ELEMENTAL_LORD_AURA_BONUS[g.rank as 2 | 3 | 4] ?? 0;
+      if (aura > bonuses[spec.primaryElement]) {
+        bonuses[spec.primaryElement] = aura;
+      }
+    }
+    return bonuses;
+  }
+
+  private getElementalLordDamageMult(g: Guardian): number {
+    if (!this.isSlotCombat(g.slotIndex)) return 1;
+    const bonuses = this.getActiveLordBonuses();
+    let totalBonus = 0;
+    for (const el of getGuardianElements(g)) {
+      totalBonus += bonuses[el];
+    }
+    return 1 + totalBonus;
   }
 
   private areSlotsNeighbors(slotA: number, slotB: number): boolean {
@@ -681,108 +828,284 @@ export class Game {
     return 1 + bonus;
   }
 
-  /**
-   * Finds the best 3rd active dragon `c` that forms a valid 3-merge with `a` and `b`.
-   * Prioritizes pure same-species merges first, and prefers meadow sanctuary partners so road defense stays intact.
-   */
-  private findBestThirdPartner(a: Guardian, b: Guardian): { partner: Guardian; result: TrioMergeResult } | null {
-    if (a.id === b.id || a.state !== 'active' || b.state !== 'active' || a.rank !== b.rank || a.rank >= 4) {
-      return null;
-    }
-
-    let best: { partner: Guardian; result: TrioMergeResult; score: number } | null = null;
-    for (const c of this.guardians) {
-      if (c.id === a.id || c.id === b.id || c.state !== 'active' || c.rank !== a.rank) continue;
-      const res = getTrioMergeResult(a, b, c);
-      if (!res) continue;
-
-      let score = 0;
-      if (!res.spec.isHybrid) score += 100; // prefer mono when all 3 match
-      if (!this.isSlotCombat(c.slotIndex)) score += 25; // prefer pulling from meadow nests
+  private pickPreferredMeadowPartner(candidates: Guardian[], refSlot: number): Guardian {
+    const refPos = this.getSlotPos(refSlot);
+    return [...candidates].sort((a, b) => {
+      const aMeadow = this.isSlotCombat(a.slotIndex) ? 1 : 0;
+      const bMeadow = this.isSlotCombat(b.slotIndex) ? 1 : 0;
+      if (aMeadow !== bMeadow) return aMeadow - bMeadow;
+      const posA = this.getSlotPos(a.slotIndex);
       const posB = this.getSlotPos(b.slotIndex);
-      const posC = this.getSlotPos(c.slotIndex);
-      score -= Math.hypot(posB.x - posC.x, posB.y - posC.y) * 0.01;
-
-      if (!best || score > best.score) {
-        best = { partner: c, result: res, score };
-      }
-    }
-    return best ? { partner: best.partner, result: best.result } : null;
+      return Math.hypot(posA.x - refPos.x, posA.y - refPos.y) - Math.hypot(posB.x - refPos.x, posB.y - refPos.y);
+    })[0];
   }
 
   /**
-   * Finds a valid 3-merge trio on the board, prioritizing any currently selected dragons.
+   * Evaluates dropping or pairing `dragged` with `occupant` without ever auto-guessing an ambiguous hybrid recipe.
    */
-  private findActiveTrioCandidate(): { trio: [Guardian, Guardian, Guardian]; result: TrioMergeResult; targetSlot: number } | null {
-    const selected = this.selectedTrioIds
-      .map((id) => this.guardians.find((g) => g.id === id && g.state === 'active'))
-      .filter((g): g is Guardian => Boolean(g));
+  private evaluatePairInteraction(dragged: Guardian, occupant: Guardian): PairInteraction {
+    if (dragged.id === occupant.id || dragged.state !== 'active' || occupant.state !== 'active') {
+      return { kind: 'swap' };
+    }
 
-    if (selected.length === 3) {
-      const res = getTrioMergeResult(selected[0], selected[1], selected[2]);
+    // Phase 2 — Strict Species Ascension (Rank II -> III -> IV, strictly 2 identical species & rank)
+    if (dragged.rank >= 2 || occupant.rank >= 2) {
+      const asc = getPhase2AscensionResult(dragged, occupant);
+      if (asc) {
+        return { kind: 'merge_ready', participants: [dragged, occupant], result: asc, glow: 'gold' };
+      }
+      return { kind: 'swap' };
+    }
+
+    // Phase 1 — Elemental Synthesis (Rank I -> II, strictly 3 hatchlings, max 2 distinct elements)
+    const others = this.guardians.filter(
+      (g) => g.state === 'active' && g.rank === 1 && g.id !== dragged.id && g.id !== occupant.id
+    );
+
+    if (dragged.element !== occupant.element) {
+      // A + B requires a 3rd hatchling of either A or B; both yield Hybrid(A, B) unambiguously
+      const matching = others.filter((c) => c.element === dragged.element || c.element === occupant.element);
+      if (matching.length === 0) return { kind: 'swap' };
+      const partner = this.pickPreferredMeadowPartner(matching, occupant.slotIndex);
+      const res = getPhase1SynthesisResult(dragged, occupant, partner);
+      if (!res) return { kind: 'swap' };
+      return { kind: 'merge_ready', participants: [dragged, occupant, partner], result: res, glow: 'dual' };
+    }
+
+    // dragged.element === occupant.element (A + A)
+    const sameEl = others.filter((c) => c.element === dragged.element);
+    if (sameEl.length > 0) {
+      const partner = this.pickPreferredMeadowPartner(sameEl, occupant.slotIndex);
+      const res = getPhase1SynthesisResult(dragged, occupant, partner);
       if (res) {
-        const combatPick = selected.find((g) => this.isSlotCombat(g.slotIndex)) ?? selected[2];
-        return { trio: [selected[0], selected[1], selected[2]], result: res, targetSlot: combatPick.slotIndex };
+        return { kind: 'merge_ready', participants: [dragged, occupant, partner], result: res, glow: 'gold' };
       }
     }
 
-    if (selected.length === 2) {
-      const found = this.findBestThirdPartner(selected[0], selected[1]);
-      if (found) {
-        const allThree: [Guardian, Guardian, Guardian] = [selected[0], selected[1], found.partner];
-        const combatPick = allThree.find((g) => this.isSlotCombat(g.slotIndex)) ?? selected[1];
-        return { trio: allThree, result: found.result, targetSlot: combatPick.slotIndex };
+    if (others.length === 0) return { kind: 'swap' };
+
+    const distinctOtherEls = new Set(others.map((c) => c.element));
+    if (distinctOtherEls.size === 1) {
+      const partner = this.pickPreferredMeadowPartner(others, occupant.slotIndex);
+      const res = getPhase1SynthesisResult(dragged, occupant, partner);
+      if (res) {
+        return { kind: 'merge_ready', participants: [dragged, occupant, partner], result: res, glow: 'dual' };
       }
     }
 
-    if (selected.length === 1) {
-      const a = selected[0];
-      for (const b of this.guardians) {
-        if (b.id === a.id) continue;
-        const found = this.findBestThirdPartner(a, b);
-        if (found) {
-          const allThree: [Guardian, Guardian, Guardian] = [a, b, found.partner];
-          const combatPick = allThree.find((g) => this.isSlotCombat(g.slotIndex)) ?? a;
-          return { trio: allThree, result: found.result, targetSlot: combatPick.slotIndex };
-        }
-      }
-    }
+    // Ambiguous 2xA pair with >= 2 different 3rd elements available: require player choice!
+    const options = others
+      .map((c) => {
+        const res = getPhase1SynthesisResult(dragged, occupant, c);
+        return res ? { partner: c, result: res } : null;
+      })
+      .filter((opt): opt is { partner: Guardian; result: MergeResultInfo } => Boolean(opt));
 
-    return this.findAutoBestTrio();
+    return options.length > 0 ? { kind: 'ambiguous_pair', options } : { kind: 'swap' };
   }
 
-  private findAutoBestTrio(): { trio: [Guardian, Guardian, Guardian]; result: TrioMergeResult; targetSlot: number } | null {
-    const active = this.guardians.filter((g) => g.state === 'active' && g.rank < 4);
-    let best: { trio: [Guardian, Guardian, Guardian]; result: TrioMergeResult; targetSlot: number; score: number } | null = null;
+  private getPhase1CatalystOptions(g1: Guardian, g2: Guardian): { partner: Guardian; result: MergeResultInfo }[] {
+    if (g1.rank !== 1 || g2.rank !== 1 || g1.state !== 'active' || g2.state !== 'active') return [];
+    const out: { partner: Guardian; result: MergeResultInfo }[] = [];
+    for (const c of this.guardians) {
+      if (c.id === g1.id || c.id === g2.id || c.state !== 'active' || c.rank !== 1) continue;
+      const res = getPhase1SynthesisResult(g1, g2, c);
+      if (res) out.push({ partner: c, result: res });
+    }
+    return out;
+  }
 
+  private anyMergePossibleOnBoard(): boolean {
+    const active = this.guardians.filter((g) => g.state === 'active' && g.rank < 4);
     for (let i = 0; i < active.length; i++) {
       for (let j = i + 1; j < active.length; j++) {
-        if (active[i].rank !== active[j].rank) continue;
-        for (let k = j + 1; k < active.length; k++) {
-          if (active[k].rank !== active[i].rank) continue;
-          const res = getTrioMergeResult(active[i], active[j], active[k]);
-          if (!res) continue;
-
-          const trio: [Guardian, Guardian, Guardian] = [active[i], active[j], active[k]];
-          const combatPick = trio.find((g) => this.isSlotCombat(g.slotIndex)) ?? trio[0];
-          let score = res.targetRank * 100;
-          if (!res.spec.isHybrid) score += 20;
-          if (this.isSlotCombat(combatPick.slotIndex)) score += 10;
-
-          if (!best || score > best.score) {
-            best = { trio, result: res, targetSlot: combatPick.slotIndex, score };
+        if (active[i].rank >= 2 && getPhase2AscensionResult(active[i], active[j])) return true;
+        if (active[i].rank === 1 && active[j].rank === 1) {
+          for (let k = j + 1; k < active.length; k++) {
+            if (active[k].rank === 1 && getPhase1SynthesisResult(active[i], active[j], active[k])) return true;
           }
         }
       }
     }
-    return best ? { trio: best.trio, result: best.result, targetSlot: best.targetSlot } : null;
+    return false;
   }
 
-  private executeTrioMerge(trio: [Guardian, Guardian, Guardian], targetSlot: number, res: TrioMergeResult): void {
+  private pickCombatPreferredSlot(units: Guardian[]): number {
+    if (this.pendingMergeTargetSlot !== null && units.some((u) => u.slotIndex === this.pendingMergeTargetSlot)) {
+      return this.pendingMergeTargetSlot;
+    }
+    const combat = units.find((u) => this.isSlotCombat(u.slotIndex));
+    return combat ? combat.slotIndex : units[units.length - 1].slotIndex;
+  }
+
+  /**
+   * Bottom-left Smart Merge button: activates ONLY when the merge target is 100% unambiguous
+   * (selected units, a Phase 2 identical-species pair, a Pure 3xA trio, or a single unique hybrid recipe).
+   */
+  private findUnambiguousMergeAction(): SmartMergeAction | null {
+    const selected = this.selectedIds
+      .map((id) => this.guardians.find((g) => g.id === id && g.state === 'active'))
+      .filter((g): g is Guardian => Boolean(g));
+
+    if (selected.length === 3) {
+      const res = getPhase1SynthesisResult(selected[0], selected[1], selected[2]);
+      if (res) {
+        return {
+          participants: selected,
+          targetSlot: this.pickCombatPreferredSlot(selected),
+          result: res,
+          labelTop: res.isPureSynthesis ? `⚡ ЧИСТЫЙ ×3 (+${res.goldBonus})` : '⚡ СИНТЕЗ ×3',
+          labelBottom: getMergePreviewText(res.spec, res.targetRank),
+        };
+      }
+    }
+
+    if (selected.length === 2) {
+      const asc = getPhase2AscensionResult(selected[0], selected[1]);
+      if (asc) {
+        return {
+          participants: selected,
+          targetSlot: this.pickCombatPreferredSlot(selected),
+          result: asc,
+          labelTop: '⚡ ВОЗВЫСИТЬ ×2',
+          labelBottom: getMergePreviewText(asc.spec, asc.targetRank),
+        };
+      }
+      const catalysts = this.getPhase1CatalystOptions(selected[0], selected[1]);
+      const uniqueIds = new Set(catalysts.map((c) => c.result.dragonId));
+      if (uniqueIds.size === 1 && catalysts.length > 0) {
+        const chosen = this.pickPreferredMeadowPartner(
+          catalysts.map((c) => c.partner),
+          selected[1].slotIndex
+        );
+        const res = getPhase1SynthesisResult(selected[0], selected[1], chosen)!;
+        const allThree = [selected[0], selected[1], chosen];
+        return {
+          participants: allThree,
+          targetSlot: this.pickCombatPreferredSlot(allThree),
+          result: res,
+          labelTop: res.isPureSynthesis ? `⚡ ЧИСТЫЙ ×3 (+${res.goldBonus})` : '⚡ СИНТЕЗ ×3',
+          labelBottom: getMergePreviewText(res.spec, res.targetRank),
+        };
+      }
+      return null;
+    }
+
+    if (selected.length === 1) {
+      const sel = selected[0];
+      if (sel.rank >= 2 && sel.rank < 4) {
+        const twin = this.guardians.find((g) => g.id !== sel.id && getPhase2AscensionResult(sel, g) !== null);
+        if (twin) {
+          const res = getPhase2AscensionResult(sel, twin)!;
+          return {
+            participants: [sel, twin],
+            targetSlot: this.pickCombatPreferredSlot([sel, twin]),
+            result: res,
+            labelTop: '⚡ ВОЗВЫСИТЬ ×2',
+            labelBottom: getMergePreviewText(res.spec, res.targetRank),
+          };
+        }
+        return null;
+      }
+      if (sel.rank === 1) {
+        const sameEl = this.guardians.filter((g) => g.state === 'active' && g.rank === 1 && g.element === sel.element);
+        if (sameEl.length >= 3) {
+          const trio = sameEl.slice(0, 3);
+          const res = getPhase1SynthesisResult(trio[0], trio[1], trio[2])!;
+          return {
+            participants: trio,
+            targetSlot: this.pickCombatPreferredSlot(trio),
+            result: res,
+            labelTop: `⚡ ЧИСТЫЙ ×3 (+${res.goldBonus})`,
+            labelBottom: getMergePreviewText(res.spec, res.targetRank),
+          };
+        }
+      }
+      return null;
+    }
+
+    // No manual selection: check unambiguous board-wide actions
+    // 1. Any Rank III -> IV or Rank II -> III identical-species pair (prioritize Rank III -> IV)
+    const activeHigh = this.guardians.filter((g) => g.state === 'active' && g.rank >= 2 && g.rank < 4);
+    let bestAsc: { pair: [Guardian, Guardian]; res: MergeResultInfo } | null = null;
+    for (let i = 0; i < activeHigh.length; i++) {
+      for (let j = i + 1; j < activeHigh.length; j++) {
+        const res = getPhase2AscensionResult(activeHigh[i], activeHigh[j]);
+        if (res && (!bestAsc || res.targetRank > bestAsc.res.targetRank)) {
+          bestAsc = { pair: [activeHigh[i], activeHigh[j]], res };
+        }
+      }
+    }
+    if (bestAsc) {
+      return {
+        participants: bestAsc.pair,
+        targetSlot: this.pickCombatPreferredSlot(bestAsc.pair),
+        result: bestAsc.res,
+        labelTop: '⚡ ВОЗВЫСИТЬ ×2',
+        labelBottom: getMergePreviewText(bestAsc.res.spec, bestAsc.res.targetRank),
+      };
+    }
+
+    // 2. Any Pure Mono 3xA Rank I trio
+    const r1Active = this.guardians.filter((g) => g.state === 'active' && g.rank === 1);
+    for (const el of ELEMENTS) {
+      const group = r1Active.filter((g) => g.element === el);
+      if (group.length >= 3) {
+        const trio = group.slice(0, 3);
+        const res = getPhase1SynthesisResult(trio[0], trio[1], trio[2])!;
+        return {
+          participants: trio,
+          targetSlot: this.pickCombatPreferredSlot(trio),
+          result: res,
+          labelTop: `⚡ ЧИСТЫЙ ×3 (+${res.goldBonus})`,
+          labelBottom: getMergePreviewText(res.spec, res.targetRank),
+        };
+      }
+    }
+
+    // 3. Only if all valid Rank I trios on the board produce literally 1 unique species
+    const possibleSpecies = new Map<DragonT2Id, { trio: Guardian[]; res: MergeResultInfo }>();
+    for (let i = 0; i < r1Active.length; i++) {
+      for (let j = i + 1; j < r1Active.length; j++) {
+        for (let k = j + 1; k < r1Active.length; k++) {
+          const res = getPhase1SynthesisResult(r1Active[i], r1Active[j], r1Active[k]);
+          if (res && !possibleSpecies.has(res.dragonId)) {
+            possibleSpecies.set(res.dragonId, { trio: [r1Active[i], r1Active[j], r1Active[k]], res });
+          }
+        }
+      }
+    }
+    if (possibleSpecies.size === 1) {
+      const only = [...possibleSpecies.values()][0];
+      return {
+        participants: only.trio,
+        targetSlot: this.pickCombatPreferredSlot(only.trio),
+        result: only.res,
+        labelTop: '⚡ СИНТЕЗ ×3',
+        labelBottom: getMergePreviewText(only.res.spec, only.res.targetRank),
+      };
+    }
+
+    return null;
+  }
+
+  private findHintMergePair(): { fromSlot: number; toSlot: number } | null {
+    const action = this.findUnambiguousMergeAction();
+    if (action && action.participants.length >= 2) {
+      const toSlot = action.targetSlot;
+      const other = action.participants.find((p) => p.slotIndex !== toSlot) ?? action.participants[0];
+      return { fromSlot: other.slotIndex, toSlot };
+    }
+    return null;
+  }
+
+  private executeMerge(participants: Guardian[], targetSlot: number, res: MergeResultInfo): void {
     const targetPos = this.getSlotPos(targetSlot);
-    const removeIds = new Set(trio.map((g) => g.id));
+    const totalInvested = participants.reduce((sum, g) => sum + g.investedGold, 0);
+    const removeIds = new Set(participants.map((g) => g.id));
     this.guardians = this.guardians.filter((g) => !removeIds.has(g.id));
-    this.selectedTrioIds = [];
+    this.selectedIds = [];
+    this.pendingMergeTargetSlot = null;
 
     this.activeMergeAnimations.push({
       id: this.nextId++,
@@ -792,12 +1115,18 @@ export class Game {
       targetRank: res.targetRank,
       elA: res.elA,
       elB: res.elB,
+      investedGold: totalInvested,
       t: 0,
       duration: 1.25,
       peakFlashTriggered: false,
       x: targetPos.x,
       y: targetPos.y,
     });
+
+    if (res.goldBonus > 0) {
+      this.awardGold(res.goldBonus, targetPos.x, targetPos.y - 45, true);
+      this.addFloatingText(`✨ ЧИСТЫЙ РЕЗОНАНС +${res.goldBonus}`, targetPos.x, targetPos.y - 105, '#ffe55c', 28);
+    }
 
     audioEngine.playSfx('sfx_merge_evolve', { x: targetPos.x, volume: 1.0, cooldownMs: 70 });
     this.vfx.push({
@@ -812,7 +1141,7 @@ export class Game {
   }
 
   private triggerTransmutationCatalyst(): void {
-    // Emergency deadlock breaker: harmonizes a Rank I dragon's element to unlock an immediate 3-merge
+    // Emergency deadlock breaker at 14/14 when zero Phase 1 and zero Phase 2 merges exist
     const r1 = this.guardians.filter((g) => g.state === 'active' && g.rank === 1);
     if (r1.length >= 3) {
       const counts = new Map<ElementType, number>();
@@ -830,15 +1159,35 @@ export class Game {
         victim.element = majorEl;
         const pos = this.getSlotPos(victim.slotIndex);
         this.vfx.push({ kind: 'hatch_glow', x: pos.x, y: pos.y - 30, size: 220, t: 0, duration: 0.5 });
-        this.addFloatingText(`✨ ТРАНСМУТАЦИЯ!`, pos.x, pos.y - 90, '#ffe55c', 30);
+        this.addFloatingText('✨ ТРАНСМУТАЦИЯ!', pos.x, pos.y - 90, '#ffe55c', 30);
         audioEngine.playSfx('sfx_guardian_aura_chord', { x: pos.x, volume: 0.9 });
+        return;
+      }
+    }
+
+    // Fallback: harmonize two same-rank Rank II/III dragons to unlock a Phase 2 Species Ascension
+    for (const rank of [2, 3] as const) {
+      const atRank = this.guardians.filter((g) => g.state === 'active' && g.rank === rank);
+      if (atRank.length >= 2) {
+        const target = atRank[0];
+        const victim = atRank[1];
+        const spec = this.getGuardianSpec(target);
+        if (spec) {
+          victim.dragonId = spec.id;
+          victim.element = spec.primaryElement;
+          victim.secondaryElement = spec.secondaryElement;
+          const pos = this.getSlotPos(victim.slotIndex);
+          this.vfx.push({ kind: 'hatch_glow', x: pos.x, y: pos.y - 30, size: 220, t: 0, duration: 0.5 });
+          this.addFloatingText('✨ ЗЕРКАЛЬНАЯ ТРАНСМУТАЦИЯ!', pos.x, pos.y - 90, '#ffe55c', 28);
+          audioEngine.playSfx('sfx_guardian_aura_chord', { x: pos.x, volume: 0.9 });
+          return;
+        }
       }
     }
   }
 
   private getDismissRefund(g: Guardian): number {
-    const baseVal = BASE_SUMMON_COST * Math.pow(3, g.rank - 1);
-    return Math.max(15, Math.round(baseVal * DISMISS_REFUND_RATE));
+    return Math.max(15, Math.round(g.investedGold * DISMISS_REFUND_RATE));
   }
 
   private dismissGuardian(g: Guardian): void {
@@ -846,7 +1195,8 @@ export class Game {
     if (idx === -1) return;
     const pos = this.getSlotPos(g.slotIndex);
     this.guardians.splice(idx, 1);
-    this.selectedTrioIds = this.selectedTrioIds.filter((id) => id !== g.id);
+    this.selectedIds = this.selectedIds.filter((id) => id !== g.id);
+    if (this.selectedIds.length < 2) this.pendingMergeTargetSlot = null;
 
     const refund = this.getDismissRefund(g);
     audioEngine.playSfx('sfx_guardian_drag', { x: pos.x, playbackRate: 0.85, volume: 0.8 });
@@ -877,7 +1227,14 @@ export class Game {
       if (m.t >= m.duration) {
         this.activeMergeAnimations.splice(i, 1);
         const spec = getDragonById(m.resultDragonId);
-        const newGuardian = this.createGuardian(spec.primaryElement, m.slotIndex, m.targetRank, 'active', spec.id);
+        const newGuardian = this.createGuardian(
+          spec.primaryElement,
+          m.slotIndex,
+          m.targetRank,
+          'active',
+          spec.id,
+          m.investedGold
+        );
         this.guardians.push(newGuardian);
         this.addFloatingText(`${spec.nameRu} ${RANK_ROMAN[m.targetRank]}!`, m.x, m.y - 125, spec.color, 34);
         if (spec.elements.includes('nature')) {
@@ -1544,14 +1901,19 @@ export class Game {
     enemy.deathTimer = 0.3;
     this.awardGold(enemy.goldReward, enemy.x, enemy.y, true);
 
-    // Stone Golem / Magma Golem bonus Rank II Egg Drop!
-    if (enemy.kind === 'stone_golem') {
+    // Stone Golem Boss Trophy: Mirror Duplicate Egg II (helps ascend existing species!)
+    const isMidBossGolem =
+      enemy.kind === 'stone_golem' || (enemy.kind === 'magma_golem' && this.waveIndex < WAVES.length - 1);
+    if (isMidBossGolem) {
       const freeSlot = this.findFreeSlotForSummon();
       if (freeSlot !== -1) {
-        const el = ELEMENTS[Math.floor(Math.random() * ELEMENTS.length)];
-        this.guardians.push(this.createGuardian(el, freeSlot, 2, 'egg', el));
+        const mirrorId = this.pickSmartMirrorSpecies();
+        const spec = getDragonById(mirrorId);
+        this.guardians.push(
+          this.createGuardian(spec.primaryElement, freeSlot, 2, 'egg', mirrorId, BASE_SUMMON_COST * 3)
+        );
         const pos = this.getSlotPos(freeSlot);
-        this.addFloatingText('ТРОФЕЙ БОССА: ЯЙЦО II!', pos.x, pos.y - 80, '#ffe55c', 28);
+        this.addFloatingText(`🏆 ТРОФЕЙ-ДУБЛИКАТ: ${spec.nameRu} II!`, pos.x, pos.y - 80, '#ffe55c', 26);
       }
     }
 
@@ -1915,14 +2277,16 @@ export class Game {
 
       // Top bar buttons
       if (this.hitRect(p, this.pauseBtnRect)) {
-        this.selectedTrioIds = [];
+        this.selectedIds = [];
+        this.pendingMergeTargetSlot = null;
         this.status = 'paused';
         audioEngine.playSfx('sfx_guardian_drag', { x: p.x, volume: 0.7 });
         audioEngine.switchMusic('amb_arena_waterfall', 0.8);
         return;
       }
       if (this.hitRect(p, this.bookBtnRect)) {
-        this.selectedTrioIds = [];
+        this.selectedIds = [];
+        this.pendingMergeTargetSlot = null;
         this.dragonBookOpen = true;
         this.dragonBookOpenedFromPause = false;
         audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 1.12 });
@@ -1938,23 +2302,34 @@ export class Game {
         return;
       }
 
+      // 2/3 Catalyst Picker cancel button
+      if (this.selectedIds.length === 2 && this.hitRect(p, this.pickerCancelBtnRect)) {
+        this.selectedIds = [];
+        this.pendingMergeTargetSlot = null;
+        audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 0.88 });
+        return;
+      }
+
       // Bottom Action Bar
       if (this.hitRect(p, this.summonBtnRect)) {
         this.handleSummonClick();
         return;
       }
       if (this.hitRect(p, this.mergeBtnRect)) {
-        const cand = this.findActiveTrioCandidate();
-        if (cand) {
-          this.executeTrioMerge(cand.trio, cand.targetSlot, cand.result);
-        } else if (this.guardians.length + this.activeMergeAnimations.length >= TOTAL_SLOT_COUNT) {
+        const action = this.findUnambiguousMergeAction();
+        if (action) {
+          this.executeMerge(action.participants, action.targetSlot, action.result);
+        } else if (
+          !this.anyMergePossibleOnBoard() &&
+          this.guardians.length + this.activeMergeAnimations.length >= TOTAL_SLOT_COUNT
+        ) {
           this.triggerTransmutationCatalyst();
         }
         return;
       }
       if (this.hitRect(p, this.releaseBtnRect)) {
-        if (this.selectedTrioIds.length === 1) {
-          const sel = this.guardians.find((g) => g.id === this.selectedTrioIds[0] && g.state === 'active');
+        if (this.selectedIds.length === 1) {
+          const sel = this.guardians.find((g) => g.id === this.selectedIds[0] && g.state === 'active');
           if (sel) {
             this.dismissGuardian(sel);
             return;
@@ -1964,9 +2339,10 @@ export class Game {
       }
 
       // Inspector close X
-      if (this.selectedTrioIds.length === 1 && this.hitRect(p, this.inspectorRect)) {
+      if (this.selectedIds.length === 1 && this.hitRect(p, this.inspectorRect)) {
         if (this.hitRect(p, this.inspectorCloseBtnRect)) {
-          this.selectedTrioIds = [];
+          this.selectedIds = [];
+          this.pendingMergeTargetSlot = null;
           audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 0.9 });
         }
         return;
@@ -1984,8 +2360,8 @@ export class Game {
       }
 
       // If 1 dragon is selected, tapping an empty slot moves it there cleanly!
-      if (this.selectedTrioIds.length === 1) {
-        const sel = this.guardians.find((g) => g.id === this.selectedTrioIds[0] && g.state === 'active');
+      if (this.selectedIds.length === 1) {
+        const sel = this.guardians.find((g) => g.id === this.selectedIds[0] && g.state === 'active');
         if (sel) {
           for (let i = 0; i < TOTAL_SLOT_COUNT; i++) {
             if (this.isSlotOccupied(i)) continue;
@@ -1993,7 +2369,8 @@ export class Game {
             if (Math.hypot(p.x - pos.x, p.y - (pos.y - 20)) < 76) {
               sel.slotIndex = i;
               sel.pendingAttack = undefined;
-              this.selectedTrioIds = [];
+              this.selectedIds = [];
+              this.pendingMergeTargetSlot = null;
               audioEngine.playSfx('sfx_guardian_place', { x: pos.x, volume: 0.9 });
               return;
             }
@@ -2001,7 +2378,8 @@ export class Game {
         }
       }
 
-      this.selectedTrioIds = [];
+      this.selectedIds = [];
+      this.pendingMergeTargetSlot = null;
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
@@ -2012,7 +2390,8 @@ export class Game {
       this.draggingGuardian.y = p.y;
       if (!this.draggingGuardian.moved && Math.hypot(p.x - this.draggingGuardian.startX, p.y - this.draggingGuardian.startY) > 14) {
         this.draggingGuardian.moved = true;
-        this.selectedTrioIds = [];
+        this.selectedIds = [];
+        this.pendingMergeTargetSlot = null;
       }
     });
 
@@ -2058,9 +2437,19 @@ export class Game {
           dragged.pendingAttack = undefined;
           audioEngine.playSfx('sfx_guardian_place', { x: targetPos.x, volume: 0.9, cooldownMs: 55 });
         } else {
-          const trioFound = this.findBestThirdPartner(dragged, occupant);
-          if (trioFound) {
-            this.executeTrioMerge([dragged, occupant, trioFound.partner], targetSlot, trioFound.result);
+          const interaction = this.evaluatePairInteraction(dragged, occupant);
+          if (interaction.kind === 'merge_ready') {
+            this.executeMerge(interaction.participants, targetSlot, interaction.result);
+          } else if (interaction.kind === 'ambiguous_pair') {
+            // Do NOT auto-pick a random hybrid! Lock 2/3 pair and let player tap the 3rd catalyst.
+            this.selectedIds = [dragged.id, occupant.id];
+            this.pendingMergeTargetSlot = this.isSlotCombat(targetSlot)
+              ? targetSlot
+              : this.isSlotCombat(dragged.slotIndex)
+                ? dragged.slotIndex
+                : targetSlot;
+            audioEngine.playSfx('sfx_tile_swap', { x: targetPos.x, playbackRate: 1.18 });
+            this.addFloatingText('Выберите 3-ю стихию!', targetPos.x, targetPos.y - 95, '#ffae42', 26);
           } else {
             // Swap positions cleanly!
             const oldSlot = dragged.slotIndex;
@@ -2079,42 +2468,84 @@ export class Game {
   }
 
   private handleGuardianTap(tapped: Guardian): void {
-    const idx = this.selectedTrioIds.indexOf(tapped.id);
+    const pos = this.getSlotPos(tapped.slotIndex);
+    const idx = this.selectedIds.indexOf(tapped.id);
     if (idx !== -1) {
-      this.selectedTrioIds.splice(idx, 1);
-      audioEngine.playSfx('sfx_tile_swap', { x: this.getSlotPos(tapped.slotIndex).x, playbackRate: 0.92 });
+      this.selectedIds.splice(idx, 1);
+      if (this.selectedIds.length < 2) this.pendingMergeTargetSlot = null;
+      audioEngine.playSfx('sfx_tile_swap', { x: pos.x, playbackRate: 0.92 });
       return;
     }
 
-    if (this.selectedTrioIds.length === 0) {
-      this.selectedTrioIds = [tapped.id];
-      audioEngine.playSfx('sfx_tile_swap', { x: this.getSlotPos(tapped.slotIndex).x, playbackRate: 1.08 });
+    if (this.selectedIds.length === 0) {
+      this.selectedIds = [tapped.id];
+      this.pendingMergeTargetSlot = null;
+      audioEngine.playSfx('sfx_tile_swap', { x: pos.x, playbackRate: 1.08 });
       return;
     }
 
-    if (this.selectedTrioIds.length === 1) {
-      const first = this.guardians.find((g) => g.id === this.selectedTrioIds[0] && g.state === 'active');
-      if (first && this.findBestThirdPartner(first, tapped)) {
-        this.selectedTrioIds.push(tapped.id);
-        audioEngine.playSfx('sfx_tile_swap', { x: this.getSlotPos(tapped.slotIndex).x, playbackRate: 1.18 });
+    if (this.selectedIds.length === 1) {
+      const first = this.guardians.find((g) => g.id === this.selectedIds[0] && g.state === 'active');
+      if (!first) {
+        this.selectedIds = [tapped.id];
+        return;
+      }
+
+      // Phase 2: 2 identical Rank II or Rank III species -> immediate Ascension!
+      if (first.rank >= 2 || tapped.rank >= 2) {
+        const asc = getPhase2AscensionResult(first, tapped);
+        if (asc) {
+          const spawnSlot = this.isSlotCombat(first.slotIndex) ? first.slotIndex : tapped.slotIndex;
+          this.executeMerge([first, tapped], spawnSlot, asc);
+          return;
+        }
+        this.selectedIds = [tapped.id];
+        this.pendingMergeTargetSlot = null;
+        audioEngine.playSfx('sfx_tile_swap', { x: pos.x, playbackRate: 1.05 });
+        return;
+      }
+
+      // Phase 1: two Rank I hatchlings -> lock 2/3 if at least one valid 3rd catalyst exists
+      const catalysts = this.getPhase1CatalystOptions(first, tapped);
+      if (catalysts.length > 0) {
+        this.selectedIds = [first.id, tapped.id];
+        this.pendingMergeTargetSlot = this.isSlotCombat(first.slotIndex)
+          ? first.slotIndex
+          : this.isSlotCombat(tapped.slotIndex)
+            ? tapped.slotIndex
+            : tapped.slotIndex;
+        audioEngine.playSfx('sfx_tile_swap', { x: pos.x, playbackRate: 1.18 });
       } else {
-        this.selectedTrioIds = [tapped.id];
-        audioEngine.playSfx('sfx_tile_swap', { x: this.getSlotPos(tapped.slotIndex).x, playbackRate: 1.05 });
+        if (first.element !== tapped.element && this.guardians.some((g) => g.state === 'active' && g.rank === 1 && g.id !== first.id && g.id !== tapped.id)) {
+          this.addFloatingText('Макс. 2 стихии в слиянии!', pos.x, pos.y - 90, '#ff8066', 24);
+        }
+        this.selectedIds = [tapped.id];
+        this.pendingMergeTargetSlot = null;
+        audioEngine.playSfx('sfx_tile_swap', { x: pos.x, playbackRate: 1.05 });
       }
       return;
     }
 
-    if (this.selectedTrioIds.length === 2) {
-      const g1 = this.guardians.find((g) => g.id === this.selectedTrioIds[0] && g.state === 'active');
-      const g2 = this.guardians.find((g) => g.id === this.selectedTrioIds[1] && g.state === 'active');
+    if (this.selectedIds.length === 2) {
+      const g1 = this.guardians.find((g) => g.id === this.selectedIds[0] && g.state === 'active');
+      const g2 = this.guardians.find((g) => g.id === this.selectedIds[1] && g.state === 'active');
       if (g1 && g2) {
-        const res = getTrioMergeResult(g1, g2, tapped);
+        const res = getPhase1SynthesisResult(g1, g2, tapped);
         if (res) {
-          this.executeTrioMerge([g1, g2, tapped], tapped.slotIndex, res);
+          const allThree = [g1, g2, tapped];
+          const spawnSlot = this.pickCombatPreferredSlot(allThree);
+          this.executeMerge(allThree, spawnSlot, res);
+          return;
+        }
+        if (tapped.rank === 1) {
+          this.addFloatingText('Нельзя смешивать 3 разные стихии!', pos.x, pos.y - 90, '#ff8066', 24);
+          audioEngine.playSfx('sfx_tile_swap', { x: pos.x, playbackRate: 0.72 });
           return;
         }
       }
-      this.selectedTrioIds = [tapped.id];
+      this.selectedIds = [tapped.id];
+      this.pendingMergeTargetSlot = null;
+      audioEngine.playSfx('sfx_tile_swap', { x: pos.x, playbackRate: 1.05 });
     }
   }
 
@@ -2161,7 +2592,7 @@ export class Game {
 
     ctx.restore();
 
-    if (this.status === 'playing' && !this.dragonBookOpen && this.selectedTrioIds.length === 1 && !this.draggingGuardian?.moved) {
+    if (this.status === 'playing' && !this.dragonBookOpen && this.selectedIds.length === 1 && !this.draggingGuardian?.moved) {
       this.renderCompactInspector();
     }
 
@@ -2273,16 +2704,29 @@ export class Game {
       const stats = this.getGuardianCombatStats(dg);
       const hoverPos = { x: this.draggingGuardian.x, y: this.draggingGuardian.y + 20 };
       this.renderRangeAndRoadCoverage(hoverPos, stats.range, ELEMENT_COLORS[dg.element]);
-    } else if (this.selectedTrioIds.length === 1) {
-      const sel = this.guardians.find((g) => g.id === this.selectedTrioIds[0] && g.state === 'active');
+    } else if (this.selectedIds.length === 1) {
+      const sel = this.guardians.find((g) => g.id === this.selectedIds[0] && g.state === 'active');
       if (sel && this.isSlotCombat(sel.slotIndex)) {
         const stats = this.getGuardianCombatStats(sel);
         this.renderRangeAndRoadCoverage(this.getSlotPos(sel.slotIndex), stats.range, ELEMENT_COLORS[sel.element]);
+
+        // If Pure Mono Lord is selected, draw golden resonance lines to buffed road allies
+        const selSpec = this.getGuardianSpec(sel);
+        if (selSpec && !selSpec.isHybrid) {
+          const lordPos = this.getSlotPos(sel.slotIndex);
+          for (const ally of this.guardians) {
+            if (ally.id === sel.id || ally.state !== 'active' || !this.isSlotCombat(ally.slotIndex)) continue;
+            if (getGuardianElements(ally).includes(selSpec.primaryElement)) {
+              this.drawMagneticTether(lordPos, this.getSlotPos(ally.slotIndex), ELEMENT_COLORS[selSpec.primaryElement]);
+            }
+          }
+        }
       }
     }
 
-    // Drag hover target & 3-merge magnetic tether detection
-    let hoveredMerge: { slotIndex: number; occupant: Guardian; partner: Guardian; result: TrioMergeResult } | null = null;
+    // Drag hover target & visual feedback (Gold = Pure/Ascension, Dual = Hybrid, Amber = Choose 3rd, Turquoise = Swap, Green = Move)
+    let hoveredSlotIndex = -1;
+    let hoveredInteraction: PairInteraction | null = null;
     if (this.draggingGuardian?.moved) {
       const dg = this.draggingGuardian.guardian;
       let bestD = 104;
@@ -2291,14 +2735,10 @@ export class Game {
         const slotPos = this.getSlotPos(i);
         const d = Math.hypot(this.draggingGuardian.x - slotPos.x, this.draggingGuardian.y - (slotPos.y - 22));
         if (d < bestD) {
+          bestD = d;
+          hoveredSlotIndex = i;
           const occ = this.guardians.find((g) => g.slotIndex === i);
-          if (occ) {
-            const found = this.findBestThirdPartner(dg, occ);
-            if (found) {
-              bestD = d;
-              hoveredMerge = { slotIndex: i, occupant: occ, partner: found.partner, result: found.result };
-            }
-          }
+          hoveredInteraction = occ ? this.evaluatePairInteraction(dg, occ) : null;
         }
       }
 
@@ -2308,45 +2748,123 @@ export class Game {
         if (i === dg.slotIndex || this.activeMergeAnimations.some((m) => m.slotIndex === i)) continue;
         const occ = this.guardians.find((g) => g.slotIndex === i);
         const pos = this.getSlotPos(i);
-        const canMerge = occ ? Boolean(this.findBestThirdPartner(dg, occ)) : false;
+        const inter = occ ? this.evaluatePairInteraction(dg, occ) : null;
 
         ctx.save();
-        if (canMerge) {
+        if (inter?.kind === 'merge_ready' && inter.glow === 'gold') {
           ctx.strokeStyle = '#ffe55c';
-          ctx.lineWidth = hoveredMerge?.slotIndex === i ? 7 : 5;
+          ctx.lineWidth = hoveredSlotIndex === i ? 7 : 5;
           ctx.shadowColor = '#ffe55c';
-          ctx.shadowBlur = 16;
+          ctx.shadowBlur = 18;
+          ctx.beginPath();
+          ctx.ellipse(pos.x, pos.y + 4, 62 * pulse, 30 * pulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (inter?.kind === 'merge_ready' && inter.glow === 'dual') {
+          const cA = ELEMENT_COLORS[inter.result.elA];
+          const cB = ELEMENT_COLORS[inter.result.elB];
+          ctx.strokeStyle = cA;
+          ctx.lineWidth = hoveredSlotIndex === i ? 6 : 4.5;
+          ctx.shadowColor = cA;
+          ctx.shadowBlur = 14;
+          ctx.beginPath();
+          ctx.ellipse(pos.x, pos.y + 4, 65 * pulse, 32 * pulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = cB;
+          ctx.lineWidth = hoveredSlotIndex === i ? 4.5 : 3.5;
+          ctx.shadowColor = cB;
+          ctx.beginPath();
+          ctx.ellipse(pos.x, pos.y + 4, 54 * pulse, 25 * pulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (inter?.kind === 'ambiguous_pair') {
+          ctx.strokeStyle = '#ffae42';
+          ctx.lineWidth = hoveredSlotIndex === i ? 7 : 5;
+          ctx.shadowColor = '#ffae42';
+          ctx.shadowBlur = 14;
+          ctx.beginPath();
+          ctx.ellipse(pos.x, pos.y + 4, 62 * pulse, 30 * pulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
         } else if (!occ) {
           ctx.strokeStyle = '#73ff9d';
           ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.ellipse(pos.x, pos.y + 4, 62 * pulse, 30 * pulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
         } else {
-          ctx.strokeStyle = 'rgba(130, 220, 255, 0.55)';
-          ctx.lineWidth = 3;
+          // Turquoise Swap ring
+          ctx.strokeStyle = hoveredSlotIndex === i ? '#45e6ff' : 'rgba(69, 230, 255, 0.58)';
+          ctx.lineWidth = hoveredSlotIndex === i ? 5 : 3;
+          ctx.beginPath();
+          ctx.ellipse(pos.x, pos.y + 4, 62 * pulse, 30 * pulse, 0, 0, Math.PI * 2);
+          ctx.stroke();
         }
-        ctx.beginPath();
-        ctx.ellipse(pos.x, pos.y + 4, 62 * pulse, 30 * pulse, 0, 0, Math.PI * 2);
-        ctx.stroke();
         ctx.restore();
       }
     }
 
-    // Draw glowing magnetic tether beams when hovering a 3-merge OR when 2+ dragons are selected
-    if (hoveredMerge) {
-      const targetPos = this.getSlotPos(hoveredMerge.slotIndex);
-      const partnerPos = this.getSlotPos(hoveredMerge.partner.slotIndex);
-      this.drawMagneticTether(partnerPos, targetPos, hoveredMerge.result.spec.color);
+    // Draw glowing magnetic tether beams when hovering a ready merge
+    if (hoveredSlotIndex !== -1 && hoveredInteraction?.kind === 'merge_ready') {
+      const targetPos = this.getSlotPos(hoveredSlotIndex);
+      for (const part of hoveredInteraction.participants) {
+        if (part.id === this.draggingGuardian?.guardian.id || part.slotIndex === hoveredSlotIndex) continue;
+        this.drawMagneticTether(this.getSlotPos(part.slotIndex), targetPos, hoveredInteraction.result.spec.color);
+      }
       this.drawMagneticTether(
         { x: this.draggingGuardian!.x, y: this.draggingGuardian!.y },
         targetPos,
-        hoveredMerge.result.spec.color
+        hoveredInteraction.result.spec.color
       );
-    } else if (this.selectedTrioIds.length >= 1) {
-      const cand = this.findActiveTrioCandidate();
-      if (cand && this.selectedTrioIds.length >= 2) {
-        const tPos = this.getSlotPos(cand.targetSlot);
-        for (const member of cand.trio) {
-          if (member.slotIndex !== cand.targetSlot) {
-            this.drawMagneticTether(this.getSlotPos(member.slotIndex), tPos, cand.result.spec.color);
+    }
+
+    // Highlight Phase 2 twin when 1 Rank II/III dragon is selected
+    let selectedTwinHighlights: { guardian: Guardian; nextRank: DragonRank }[] = [];
+    if (!this.draggingGuardian?.moved && this.selectedIds.length === 1) {
+      const sel = this.guardians.find((g) => g.id === this.selectedIds[0] && g.state === 'active');
+      if (sel && sel.rank >= 2 && sel.rank < 4) {
+        for (const other of this.guardians) {
+          if (other.id !== sel.id && getPhase2AscensionResult(sel, other)) {
+            selectedTwinHighlights.push({ guardian: other, nextRank: (sel.rank + 1) as DragonRank });
+            const oPos = this.getSlotPos(other.slotIndex);
+            ctx.save();
+            ctx.strokeStyle = '#ffe55c';
+            ctx.lineWidth = 5;
+            ctx.shadowColor = '#ffe55c';
+            ctx.shadowBlur = 14;
+            ctx.beginPath();
+            ctx.ellipse(oPos.x, oPos.y + 4, 68, 33, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+    }
+
+    // Catalyst Picker highlights when 2 Rank I dragons are selected (2/3)
+    let catalystPickerData: {
+      g1: Guardian;
+      g2: Guardian;
+      options: { partner: Guardian; result: MergeResultInfo }[];
+    } | null = null;
+    if (!this.draggingGuardian?.moved && this.selectedIds.length === 2) {
+      const g1 = this.guardians.find((g) => g.id === this.selectedIds[0] && g.state === 'active');
+      const g2 = this.guardians.find((g) => g.id === this.selectedIds[1] && g.state === 'active');
+      if (g1 && g2 && g1.rank === 1 && g2.rank === 1) {
+        const options = this.getPhase1CatalystOptions(g1, g2);
+        if (options.length > 0) {
+          catalystPickerData = { g1, g2, options };
+          const p1 = this.getSlotPos(g1.slotIndex);
+          const p2 = this.getSlotPos(g2.slotIndex);
+          this.drawMagneticTether(p1, p2, ELEMENT_COLORS[g1.element]);
+          for (const opt of options) {
+            const cPos = this.getSlotPos(opt.partner.slotIndex);
+            ctx.save();
+            ctx.strokeStyle = opt.result.isPureSynthesis ? '#ffe55c' : opt.result.spec.color;
+            ctx.lineWidth = 5;
+            ctx.shadowColor = opt.result.isPureSynthesis ? '#ffe55c' : opt.result.spec.color;
+            ctx.shadowBlur = 16;
+            ctx.beginPath();
+            ctx.ellipse(cPos.x, cPos.y + 4, 68, 33, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
           }
         }
       }
@@ -2408,11 +2926,78 @@ export class Game {
       }
     }
 
-    // Live Merge Preview Pill above hovered 3-merge target
-    if (hoveredMerge) {
-      const pos = this.getSlotPos(hoveredMerge.slotIndex);
-      const txt = `${getMergePreviewText(hoveredMerge.result.spec, hoveredMerge.result.targetRank)} · DPS ${getEffectiveDps(hoveredMerge.result.spec, hoveredMerge.result.targetRank)}`;
-      this.renderMergePreviewPill(txt, pos.x, pos.y - 148, hoveredMerge.result.spec.color);
+    // Live Merge / Swap Preview Pill above hovered target
+    if (hoveredSlotIndex !== -1 && hoveredInteraction) {
+      const pos = this.getSlotPos(hoveredSlotIndex);
+      if (hoveredInteraction.kind === 'merge_ready') {
+        const res = hoveredInteraction.result;
+        const lordMult = this.isSlotCombat(hoveredSlotIndex)
+          ? 1 + res.spec.elements.reduce((acc, el) => acc + this.getActiveLordBonuses()[el], 0)
+          : 1;
+        const bonusTag = res.goldBonus > 0 ? ` · +${res.goldBonus}🪙` : '';
+        const txt = `${getMergePreviewText(res.spec, res.targetRank)} · DPS ${getEffectiveDps(res.spec, res.targetRank, 1, lordMult)}${bonusTag}`;
+        this.renderMergePreviewPill(txt, pos.x, pos.y - 148, res.isPureSynthesis ? '#ffe55c' : res.spec.color);
+      } else if (hoveredInteraction.kind === 'ambiguous_pair') {
+        const dg = this.draggingGuardian!.guardian;
+        const distinctNames = new Set(hoveredInteraction.options.map((o) => o.result.spec.id));
+        const txt = `Выбрать гибрид: 2× ${ELEMENT_NAMES_RU[dg.element]} + ? (${distinctNames.size} рец.)`;
+        this.renderMergePreviewPill(txt, pos.x, pos.y - 148, '#ffae42');
+      } else {
+        this.renderMergePreviewPill('⇄ Обмен позициями', pos.x, pos.y - 148, '#45e6ff');
+      }
+    }
+
+    // Mini-labels above Phase 2 twins
+    for (const twin of selectedTwinHighlights) {
+      const pos = this.getSlotPos(twin.guardian.slotIndex);
+      this.renderMergePreviewPill(`+ Возвысить → ${RANK_ROMAN[twin.nextRank]}`, pos.x, pos.y - 134, '#ffe55c');
+    }
+
+    // Catalyst Picker mini-pills & top prompt banner when 2/3 Rank I pair is locked
+    if (catalystPickerData) {
+      const { g1, g2, options } = catalystPickerData;
+      for (const opt of options) {
+        const cPos = this.getSlotPos(opt.partner.slotIndex);
+        const elName = ELEMENT_NAMES_RU[opt.partner.element];
+        const tag = opt.result.isPureSynthesis
+          ? `+ ${elName} → ${opt.result.spec.shortPickerNameRu} +15🪙`
+          : `+ ${elName} → ${opt.result.spec.shortPickerNameRu}`;
+        this.renderMergePreviewPill(tag, cPos.x, cPos.y - 122, opt.result.isPureSynthesis ? '#ffe55c' : opt.result.spec.color);
+      }
+
+      const hasBossBar = this.enemies.some(
+        (e) => this.isEnemyAlive(e) && (e.kind === 'stone_golem' || e.kind === 'magma_golem')
+      );
+      const bannerY = hasBossBar ? 168 : 120;
+      const bannerW = GAME_WIDTH - 48;
+      const bannerH = 54;
+      const bx = 24;
+      ctx.save();
+      ctx.fillStyle = 'rgba(20, 14, 10, 0.94)';
+      ctx.strokeStyle = '#ffae42';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.roundRect(bx, bannerY, bannerW, bannerH, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      const promptTxt =
+        g1.element === g2.element
+          ? `Пара 2/3 (2× ${ELEMENT_NAMES_RU[g1.element]}): нажмите на 3-ю стихию для выбора рецепта!`
+          : `Пара 2/3 (${ELEMENT_NAMES_RU[g1.element]} + ${ELEMENT_NAMES_RU[g2.element]}): нажмите на ${ELEMENT_NAMES_RU[g1.element]} или ${ELEMENT_NAMES_RU[g2.element]}!`;
+      this.drawOutlinedText(promptTxt, bx + (bannerW - 76) * 0.5, bannerY + 35, '#ffe89c', 21, 'center');
+
+      this.pickerCancelBtnRect = { x: bx + bannerW - 74, y: bannerY + 6, w: 66, h: 42 };
+      const pcb = this.pickerCancelBtnRect;
+      ctx.fillStyle = '#5c1f19';
+      ctx.strokeStyle = '#f2c166';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(pcb.x, pcb.y, pcb.w, pcb.h, 10);
+      ctx.fill();
+      ctx.stroke();
+      this.drawOutlinedText('✕', pcb.x + pcb.w * 0.5, pcb.y + 30, '#ffffff', 24, 'center');
+      ctx.restore();
     }
   }
 
@@ -2547,19 +3132,35 @@ export class Game {
     }
 
     const t2Spec = this.getGuardianSpec(g);
+    const isPureLordOnRoad = Boolean(t2Spec && !t2Spec.isHybrid && g.rank >= 2 && this.isSlotCombat(g.slotIndex));
     const aura = g.rank >= 3 || t2Spec?.hasGoldAura || (g.rank === 2 && !t2Spec?.isHybrid) ? this.assets.auraGold : this.assets.auraGreen;
     const auraScale = g.rank === 4 ? 1.25 : g.rank === 3 ? 1.15 : 1.0;
     this.drawSprite(aura, x, y + 6, 132 * auraScale, 66 * auraScale, 0.5, 0.5);
 
-    const trioIdx = this.selectedTrioIds.indexOf(g.id);
-    if (trioIdx !== -1) {
+    if (isPureLordOnRoad) {
+      ctx.save();
+      ctx.strokeStyle = ELEMENT_COLORS[g.element];
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 8]);
+      ctx.lineDashOffset = -this.totalTime * 35;
+      ctx.beginPath();
+      ctx.ellipse(x, y + 6, 72 * auraScale, 34 * auraScale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const selIdx = this.selectedIds.indexOf(g.id);
+    if (selIdx !== -1) {
       ctx.save();
       ctx.strokeStyle = '#ffe55c';
       ctx.lineWidth = 4.5;
       ctx.beginPath();
       ctx.ellipse(x, y + 6, 68, 33, 0, 0, Math.PI * 2);
       ctx.stroke();
-      this.drawOutlinedText(`${trioIdx + 1}/3`, x, y - 115, '#ffe55c', 22, 'center');
+      if (g.rank === 1 && this.selectedIds.length === 2) {
+        this.drawOutlinedText(`${selIdx + 1}/3`, x, y - 115, '#ffe55c', 22, 'center');
+      }
       ctx.restore();
     }
 
@@ -2605,9 +3206,14 @@ export class Game {
       ctx.fillRect(barX + 1, barY + 1, (barW - 2) * cdRatio, 5);
     }
 
-    // Rank badge (I / II / III / Crown IV)
+    // Rank badge (I / II / III / Crown IV, with ★ for Pure Elemental Lords on road)
     const badgeY = g.rank === 1 ? y - 92 : g.rank === 2 ? y - 118 : g.rank === 3 ? y - 134 : y - 148;
-    const badgeText = g.rank === 4 ? '👑 IV' : RANK_ROMAN[g.rank];
+    const badgeText =
+      g.rank === 4
+        ? '👑 IV'
+        : isPureLordOnRoad
+          ? `★ ${RANK_ROMAN[g.rank]}`
+          : RANK_ROMAN[g.rank];
     const badgeColor = g.rank === 4 ? '#ffe055' : g.rank === 3 ? '#7ef0ff' : g.rank === 2 ? '#ffe599' : '#e6dcc8';
     this.drawOutlinedText(badgeText, x, badgeY, badgeColor, g.rank >= 3 ? 22 : 18, 'center');
 
@@ -2738,12 +3344,15 @@ export class Game {
     const ctx = this.ctx;
     ctx.save();
 
-    // 1. Left Contextual Button: MERGE x3 or TRANSMUTE
+    // 1. Left Contextual Button: Unambiguous Smart Merge or Transmute
     const mb = this.mergeBtnRect;
-    const cand = this.findActiveTrioCandidate();
-    const boardFullNoMerge = !cand && this.guardians.length + this.activeMergeAnimations.length >= TOTAL_SLOT_COUNT;
+    const action = this.findUnambiguousMergeAction();
+    const boardFullNoMerge =
+      !action &&
+      !this.anyMergePossibleOnBoard() &&
+      this.guardians.length + this.activeMergeAnimations.length >= TOTAL_SLOT_COUNT;
 
-    if (cand) {
+    if (action) {
       const grad = ctx.createLinearGradient(mb.x, mb.y, mb.x, mb.y + mb.h);
       grad.addColorStop(0, '#44d678');
       grad.addColorStop(1, '#1a7a3e');
@@ -2754,8 +3363,8 @@ export class Game {
       ctx.roundRect(mb.x, mb.y, mb.w, mb.h, 24);
       ctx.fill();
       ctx.stroke();
-      this.drawOutlinedText('⚡ ОБЪЕДИНИТЬ ×3', mb.x + mb.w * 0.5, mb.y + 54, '#ffffff', 22, 'center');
-      this.drawOutlinedText(getMergePreviewText(cand.result.spec, cand.result.targetRank), mb.x + mb.w * 0.5, mb.y + 92, '#ffe885', 18, 'center');
+      this.drawOutlinedText(action.labelTop, mb.x + mb.w * 0.5, mb.y + 54, '#ffffff', 21, 'center');
+      this.drawOutlinedText(action.labelBottom, mb.x + mb.w * 0.5, mb.y + 92, '#ffe885', 17, 'center');
     } else if (boardFullNoMerge) {
       ctx.fillStyle = '#6c2cb8';
       ctx.strokeStyle = '#ffe55c';
@@ -2774,9 +3383,10 @@ export class Game {
       ctx.roundRect(mb.x, mb.y, mb.w, mb.h, 24);
       ctx.fill();
       ctx.stroke();
-      const selTxt = this.selectedTrioIds.length > 0 ? `Выбрано: ${this.selectedTrioIds.length}/3` : 'Слияние: 3 шт.';
-      this.drawOutlinedText(selTxt, mb.x + mb.w * 0.5, mb.y + 60, '#d8c5a3', 22, 'center');
-      this.drawOutlinedText('Перетащи или нажми', mb.x + mb.w * 0.5, mb.y + 94, '#9c8b70', 17, 'center');
+      const topTxt = this.selectedIds.length === 2 ? 'Выбери 3-ю стихию' : 'Синтез: 3× I / 2× II+';
+      const botTxt = this.selectedIds.length === 2 ? 'Тапни катализатор' : 'Перетащи для выбора';
+      this.drawOutlinedText(topTxt, mb.x + mb.w * 0.5, mb.y + 60, '#d8c5a3', 20, 'center');
+      this.drawOutlinedText(botTxt, mb.x + mb.w * 0.5, mb.y + 94, '#9c8b70', 17, 'center');
     }
 
     // 2. Center Big SUMMON Button
@@ -2827,7 +3437,7 @@ export class Game {
     // 3. Right Contextual Button: Release Altar / Blessed Counter
     const rb = this.releaseBtnRect;
     const draggingActive = Boolean(this.draggingGuardian?.moved);
-    const singleSel = this.selectedTrioIds.length === 1 ? this.guardians.find((g) => g.id === this.selectedTrioIds[0]) : null;
+    const singleSel = this.selectedIds.length === 1 ? this.guardians.find((g) => g.id === this.selectedIds[0]) : null;
     const releaseTarget = draggingActive ? this.draggingGuardian!.guardian : singleSel;
 
     if (releaseTarget) {
@@ -2894,7 +3504,7 @@ export class Game {
   }
 
   private renderCompactInspector(): void {
-    const g = this.guardians.find((item) => item.id === this.selectedTrioIds[0] && item.state === 'active');
+    const g = this.guardians.find((item) => item.id === this.selectedIds[0] && item.state === 'active');
     if (!g) return;
     const ctx = this.ctx;
     const selPos = this.getSlotPos(g.slotIndex);
@@ -2904,7 +3514,10 @@ export class Game {
     const spec = this.getGuardianSpec(g);
     const stats = this.getGuardianCombatStats(g);
     const haste = this.getNeighborHasteMult(g);
-    const dps = spec ? getEffectiveDps(spec, g.rank, haste) : Math.round((stats.damage / (stats.cooldown / haste)) * 10) / 10;
+    const lordMult = this.getElementalLordDamageMult(g);
+    const dps = spec
+      ? getEffectiveDps(spec, g.rank, haste, lordMult)
+      : Math.round((stats.damage / (stats.cooldown / haste)) * 10) / 10;
 
     ctx.save();
     ctx.fillStyle = 'rgba(24, 17, 12, 0.94)';
@@ -2925,12 +3538,30 @@ export class Game {
     ctx.stroke();
     this.drawOutlinedText('✕', cb.x + cb.w * 0.5, cb.y + cb.h * 0.7, '#ffe6b3', 28, 'center');
 
-    const title = spec ? `${spec.nameRu} ${RANK_ROMAN[g.rank]}` : `Дракончик (${ELEMENT_NAMES_RU[g.element]}) I`;
+    const isPureLord = Boolean(spec && !spec.isHybrid);
+    const title = spec
+      ? `${isPureLord ? '★ ' : ''}${spec.nameRu} ${RANK_ROMAN[g.rank]}`
+      : `Дракончик (${ELEMENT_NAMES_RU[g.element]}) I`;
     this.drawOutlinedText(title, r.x + 28, r.y + 50, '#ffe89c', 30, 'left');
-    const locTxt = this.isSlotCombat(g.slotIndex) ? `Боевой пост · DPS ${dps} · Радиус ${stats.range}` : `Поляна (не атакует) · Перетащите на дорогу или объедините 3`;
-    this.drawOutlinedText(locTxt, r.x + 28, r.y + 92, '#9effb3', 22, 'left');
-    const abilityTxt = spec ? spec.shortAbilityRu : 'Объедините 3 драконов I ранга для эволюции в Стража II или Гибрида!';
-    this.drawOutlinedText(abilityTxt, r.x + 28, r.y + 134, '#f2e4cc', 21, 'left');
+
+    const lordPct = Math.round((lordMult - 1) * 100);
+    const lordTag = lordPct > 0 ? ` (+${lordPct}% Владыка)` : '';
+    const locTxt = this.isSlotCombat(g.slotIndex)
+      ? `Боевой пост · DPS ${dps}${lordTag} · Радиус ${stats.range}`
+      : `Поляна (не атакует) · Перетащите на дорогу`;
+    this.drawOutlinedText(locTxt, r.x + 28, r.y + 92, '#9effb3', 21, 'left');
+
+    let abilityTxt: string;
+    if (spec && isPureLord) {
+      const auraPct = Math.round((ELEMENTAL_LORD_AURA_BONUS[g.rank as 2 | 3 | 4] ?? 0.2) * 100);
+      abilityTxt = `★ Владыка (${ELEMENT_NAMES_RU[spec.primaryElement]}): +${auraPct}% урона союзникам · ${spec.shortAbilityRu}`;
+    } else if (spec) {
+      const nextHint = g.rank < 4 ? ` · Апгрейд: 2× ${spec.shortPickerNameRu} ${RANK_ROMAN[g.rank]}` : '';
+      abilityTxt = `${spec.shortAbilityRu}${nextHint}`;
+    } else {
+      abilityTxt = 'Синтез I→II: 3× одинаковых (Моно +15🪙) или 2+1 (Гибрид, макс. 2 стихии)';
+    }
+    this.drawOutlinedText(abilityTxt, r.x + 28, r.y + 134, '#f2e4cc', 20, 'left');
     ctx.restore();
   }
 
@@ -3042,10 +3673,10 @@ export class Game {
 
   private renderIdleHint(): void {
     if (this.status !== 'playing' || this.dragonBookOpen || this.idleTimer < 6.0) return;
-    const cand = this.findAutoBestTrio();
-    if (!cand) return;
-    const start = this.getSlotPos(cand.trio[0].slotIndex);
-    const end = this.getSlotPos(cand.targetSlot);
+    const hint = this.findHintMergePair();
+    if (!hint) return;
+    const start = this.getSlotPos(hint.fromSlot);
+    const end = this.getSlotPos(hint.toSlot);
     const cycle = (this.idleTimer - 6.0) % 1.4;
     const t = Math.min(1, cycle / 0.9);
     const ease = t * t * (3 - 2 * t);
@@ -3095,8 +3726,15 @@ export class Game {
     ctx.fill();
     ctx.stroke();
 
-    this.drawOutlinedText('КНИГА ДРАКОНОВ (3-MERGE)', GAME_WIDTH * 0.5 - 24, 174, '#ffe599', 44, 'center');
-    this.drawOutlinedText('3× Одинаковых = Моно · 2× A + 1× B = Гибрид · Ранги II → III → IV', GAME_WIDTH * 0.5 - 24, 210, '#d8c29d', 20, 'center');
+    this.drawOutlinedText('КНИГА ДРАКОНОВ', GAME_WIDTH * 0.5 - 24, 168, '#ffe599', 42, 'center');
+    this.drawOutlinedText(
+      'Фаза 1 (I→II): 3× Моно (+15🪙 + Аура Владыки) или 2+1 Гибрид · Фаза 2 (II→III→IV): строго 2× одного вида',
+      GAME_WIDTH * 0.5 - 24,
+      206,
+      '#d8c29d',
+      17,
+      'center'
+    );
 
     const cb = this.bookCloseBtnRect;
     ctx.fillStyle = '#6b221a';
@@ -3130,8 +3768,8 @@ export class Game {
 
       this.drawOutlinedText(spec.nameRu, r.x + r.w * 0.5, r.y + 178, '#fff4d4', 19, 'center');
       const [elA, elB] = spec.recipe;
-      const recipeTxt = spec.isHybrid ? `2× ${ELEMENT_NAMES_RU[elA]} + 1× ${ELEMENT_NAMES_RU[elB]}` : `3× ${ELEMENT_NAMES_RU[elA]}`;
-      this.drawOutlinedText(recipeTxt, r.x + r.w * 0.5, r.y + 212, '#e8d7b7', 16, 'center');
+      const recipeTxt = spec.isHybrid ? `2× ${ELEMENT_NAMES_RU[elA]} + 1× ${ELEMENT_NAMES_RU[elB]}` : `★ 3× ${ELEMENT_NAMES_RU[elA]} (+15🪙)`;
+      this.drawOutlinedText(recipeTxt, r.x + r.w * 0.5, r.y + 212, spec.isHybrid ? '#e8d7b7' : '#ffe55c', 16, 'center');
       ctx.restore();
     }
 
@@ -3152,16 +3790,28 @@ export class Game {
     if (selFrames?.[idleFrameIdx]) this.drawGridFrame(selFrames[idleFrameIdx], fx + 122, fy + 264, 240, false);
 
     const dx = fx + 242;
-    this.drawOutlinedText(`${sel.nameRu} (II → III → IV)`, dx, fy + 58, '#ffe794', 32, 'left');
+    this.drawOutlinedText(`${sel.isHybrid ? '' : '★ '}${sel.nameRu} (II → III → IV)`, dx, fy + 58, '#ffe794', 30, 'left');
     const [rA, rB] = sel.recipe;
     const wA = this.drawElementBadge(rA, dx, fy + 76, true);
     this.drawOutlinedText('+', dx + wA + 12, fy + 98, '#ffe49e', 20, 'center');
     this.drawElementBadge(rB, dx + wA + 24, fy + 76, true);
 
     const dps = getEffectiveDps(sel, 2, 1);
-    this.drawOutlinedText(`Урон: ${sel.damage}  |  КД: ${sel.cooldown.toFixed(2)}с  |  DPS II: ${dps}`, dx, fy + 148, '#9effb3', 22, 'left');
-    this.drawOutlinedText(sel.shortAbilityRu, dx, fy + 186, '#ffd27d', 22, 'left');
-    this.drawWrappedText(sel.descriptionRu, dx, fy + 224, fw - 270, 30, '#f4e6ce', 21);
+    const dps3 = getEffectiveDps(sel, 3, 1);
+    const dps4 = getEffectiveDps(sel, 4, 1);
+    this.drawOutlinedText(
+      `DPS II: ${dps} · III (2×): ${dps3} · IV (2×): ${dps4}`,
+      dx,
+      fy + 148,
+      '#9effb3',
+      20,
+      'left'
+    );
+    const roleLine = sel.isHybrid
+      ? `Гибрид (${ELEMENT_NAMES_RU[rA]}+${ELEMENT_NAMES_RU[rB]}): получает ауру обоих Владык`
+      : `★ Владыка Стихии: +20%/+30%/+45% урона всем союзникам ${ELEMENT_NAMES_RU[rA]} на дороге`;
+    this.drawOutlinedText(roleLine, dx, fy + 186, '#ffd27d', 19, 'left');
+    this.drawWrappedText(sel.descriptionRu, dx, fy + 224, fw - 270, 30, '#f4e6ce', 20);
     ctx.restore();
   }
 

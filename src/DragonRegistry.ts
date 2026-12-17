@@ -1,3 +1,4 @@
+import { PURE_SYNTHESIS_GOLD_BONUS } from './constants';
 import { DragonRank, ElementType, Guardian } from './types';
 
 export type BaseElement = ElementType;
@@ -63,6 +64,7 @@ export interface DragonT2Spec {
   primaryElement: BaseElement;
   secondaryElement?: BaseElement;
   nameRu: string;
+  shortPickerNameRu: string;
   shortAbilityRu: string;
   descriptionRu: string;
   color: string;
@@ -148,6 +150,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     elements: ['fire'],
     primaryElement: 'fire',
     nameRu: 'Огненный Дракон',
+    shortPickerNameRu: 'Огненный ★',
     shortAbilityRu: 'Огненное дыхание + Поджог',
     descriptionRu: 'Конус огненного дыхания (85 AoE) + поджог 18 ур/с на 3с.',
     color: '#ff5e2b',
@@ -169,6 +172,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     elements: ['water'],
     primaryElement: 'water',
     nameRu: 'Ледяной Дракон',
+    shortPickerNameRu: 'Ледяной ★',
     shortAbilityRu: 'Ледяная буря + Заморозка',
     descriptionRu: 'Поток ледяной бури (65 AoE), замедление 50% и 35% шанс заморозки на 1.2с.',
     color: '#36b5ff',
@@ -192,6 +196,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     elements: ['nature'],
     primaryElement: 'nature',
     nameRu: 'Изумрудный Дракон',
+    shortPickerNameRu: 'Изумрудный ★',
     shortAbilityRu: 'Тройной залп шипов + Яд + Лечение',
     descriptionRu: 'Залп из 3 шипов (55×3), сильный яд и +1 HP замка каждые 12 атак.',
     color: '#42d65c',
@@ -214,6 +219,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     elements: ['light'],
     primaryElement: 'light',
     nameRu: 'Сияющий Дракон',
+    shortPickerNameRu: 'Сияющий ★',
     shortAbilityRu: 'Цепная молния (5 целей) + Аура +15%',
     descriptionRu: 'Цепная молния по 5 врагам (75 ур.) + аура ускорения +15% соседним стражам.',
     color: '#ffd94a',
@@ -235,6 +241,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     elements: ['dark'],
     primaryElement: 'dark',
     nameRu: 'Дракон Бездны',
+    shortPickerNameRu: 'Бездна ★',
     shortAbilityRu: 'Сфера Бездны · Игнор брони · ×2 боссам',
     descriptionRu: 'Разрушительная сфера (145 ур.), игнорирует 100% брони и бьёт ×2.0 по боссам.',
     color: '#b05cff',
@@ -258,6 +265,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'fire',
     secondaryElement: 'water',
     nameRu: 'Паровой Дракон',
+    shortPickerNameRu: 'Паровой',
     shortAbilityRu: 'Паровой гейзер · Термошок',
     descriptionRu: 'Гейзер (78 AoE): замедление -40% + горение 15 DPS, +30% по броне.',
     color: '#ff7a45',
@@ -283,6 +291,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'fire',
     secondaryElement: 'nature',
     nameRu: 'Дракон Дикого Огня',
+    shortPickerNameRu: 'Дикий Огонь',
     shortAbilityRu: 'Огненные споры · Взрыв при смерти',
     descriptionRu: 'Споры (72 AoE): ожог + яд; смерть врага вызывает вторичный взрыв на 50 ур.',
     color: '#ff6f26',
@@ -308,6 +317,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'fire',
     secondaryElement: 'light',
     nameRu: 'Солнечный Феникс',
+    shortPickerNameRu: 'Солн. Феникс',
     shortAbilityRu: 'Солнечный луч + Цепной взрыв (3 цели)',
     descriptionRu: 'Цепная вспышка на 3 цели (90 ур.) с огненным взрывом в каждой точке!',
     color: '#ff7d2e',
@@ -331,6 +341,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'fire',
     secondaryElement: 'dark',
     nameRu: 'Дракон Теневого Пламени',
+    shortPickerNameRu: 'Тен. Пламя',
     shortAbilityRu: 'Чёрное пламя · Лужа огня 2.5с',
     descriptionRu: 'Сгусток (125 ур.) пробивает броню (×1.8 по големам) и жжёт землю 2.5с.',
     color: '#d94848',
@@ -355,6 +366,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'water',
     secondaryElement: 'nature',
     nameRu: 'Дракон Лагуны',
+    shortPickerNameRu: 'Лагуна',
     shortAbilityRu: 'Вихрь с лепестками + Лечебная искра',
     descriptionRu: 'Вихрь (68 AoE): замедление 45%, яд и +1 HP замка каждые 10 залпов.',
     color: '#2fd0c8',
@@ -380,6 +392,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'water',
     secondaryElement: 'light',
     nameRu: 'Призматический Дракон',
+    shortPickerNameRu: 'Призматич.',
     shortAbilityRu: 'Ледяная молния · Заморозка 4 целей',
     descriptionRu: 'Молния (74 ур.) бьёт 4 врагов и заковывает каждого в лёд на 0.9с!',
     color: '#46ccff',
@@ -402,6 +415,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'water',
     secondaryElement: 'dark',
     nameRu: 'Глубинный Дракон',
+    shortPickerNameRu: 'Глубинный',
     shortAbilityRu: 'Воронка бездны · Замедление 55% + Стяжка',
     descriptionRu: 'Воронка (95 AoE): -55% скорости, отбрасывает назад и игнорирует 50% брони.',
     color: '#3c8dff',
@@ -426,6 +440,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'nature',
     secondaryElement: 'light',
     nameRu: 'Дракон Солнечного Цветения',
+    shortPickerNameRu: 'Солн. Цветение',
     shortAbilityRu: 'Лучи жизни + Аура ускорения +20%',
     descriptionRu: 'Быстрые лучи (62 ур.) с ядом + ускорение +20% всем соседним стражам.',
     color: '#63e26c',
@@ -449,6 +464,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'nature',
     secondaryElement: 'dark',
     nameRu: 'Дракон Сумрачных Терний',
+    shortPickerNameRu: 'Сумр. Тернии',
     shortAbilityRu: 'Проклятые шипы · Смертельный яд',
     descriptionRu: 'Шипы (98 ур.) пробивают броню; яд наносит ×2 урон врагам с HP < 50%.',
     color: '#36c970',
@@ -472,6 +488,7 @@ export const DRAGON_T2_REGISTRY: Record<DragonT2Id, DragonT2Spec> = {
     primaryElement: 'light',
     secondaryElement: 'dark',
     nameRu: 'Дракон Затмения',
+    shortPickerNameRu: 'Затмение',
     shortAbilityRu: 'Астральный разряд · Игнор брони · Крит 25%',
     descriptionRu: 'Молния по 4 целям (115 ур.), игнор 100% брони и 25% шанс крита ×2.0!',
     color: '#ffdb58',
@@ -523,8 +540,8 @@ export function getDragonById(id: DragonT2Id): DragonT2Spec {
 export const RANK_DAMAGE_MULT: Record<DragonRank, number> = {
   1: 1.0,
   2: 1.0,
-  3: 2.35,
-  4: 5.2,
+  3: 1.95,
+  4: 3.85,
 };
 
 export const RANK_COOLDOWN_MULT: Record<DragonRank, number> = {
@@ -541,112 +558,114 @@ export const RANK_RANGE_MULT: Record<DragonRank, number> = {
   4: 1.22,
 };
 
-export interface TrioMergeResult {
+export interface MergeResultInfo {
+  phase: 'synthesis' | 'ascension';
+  requiredCount: 2 | 3;
   targetRank: DragonRank;
   dragonId: DragonT2Id;
   spec: DragonT2Spec;
   mergeKey: MergeKey;
   elA: BaseElement;
   elB: BaseElement;
+  isPureSynthesis: boolean;
+  goldBonus: number;
+}
+
+export function getGuardianSpeciesId(g: Guardian): DragonT2Id | null {
+  return g.rank >= 2 ? (g.dragonId ?? g.element) : null;
+}
+
+export function getGuardianElements(g: Guardian): BaseElement[] {
+  if (g.rank === 1) return [g.element];
+  return getDragonById(g.dragonId ?? g.element).elements;
 }
 
 /**
- * Evaluates whether 3 active guardians can merge and returns the resulting dragon spec & rank.
- * - Rank I (3x): A+A+A -> Mono Rank II; A+A+B (any order) -> Hybrid(A,B) Rank II.
- * - Rank II/III (3x): X+X+X -> X (Rank+1); Mono(A)+Mono(A)+Mono(B) -> Hybrid(A,B) (Rank+1);
- *   X+X+Y where X and Y share at least one element -> X (Rank+1).
+ * Phase 1 — Elemental Synthesis (Rank I -> Rank II, strictly 3 active Rank I hatchlings, max 2 elements):
+ * - 3x Element A -> Pure Mono-Guardian Rank II (+15 gold Pure Resonance, Elemental Lord Aura)
+ * - 2x Element A + 1x Element B (A != B) -> Hybrid Guardian Rank II
+ * - A + B + C (3 distinct elements) -> null (strictly prohibited)
  */
-export function getTrioMergeResult(a: Guardian, b: Guardian, c: Guardian): TrioMergeResult | null {
+export function getPhase1SynthesisResult(a: Guardian, b: Guardian, c: Guardian): MergeResultInfo | null {
   if (a.id === b.id || a.id === c.id || b.id === c.id) return null;
   if (a.state !== 'active' || b.state !== 'active' || c.state !== 'active') return null;
-  if (a.rank !== b.rank || a.rank !== c.rank || a.rank >= 4) return null;
+  if (a.rank !== 1 || b.rank !== 1 || c.rank !== 1) return null;
 
-  const targetRank = (a.rank + 1) as DragonRank;
-
-  if (a.rank === 1) {
-    const counts = new Map<BaseElement, number>();
-    for (const g of [a, b, c]) {
-      counts.set(g.element, (counts.get(g.element) ?? 0) + 1);
-    }
-    if (counts.size === 1) {
-      const el = a.element;
-      const spec = getDragonById(el);
-      return { targetRank, dragonId: spec.id, spec, mergeKey: `${el}_${el}` as MergeKey, elA: el, elB: el };
-    }
-    if (counts.size === 2) {
-      let major: BaseElement = a.element;
-      let minor: BaseElement = a.element;
-      for (const [el, cnt] of counts.entries()) {
-        if (cnt === 2) major = el;
-        else minor = el;
-      }
-      const spec = getDragonByMergePair(major, minor);
-      const mergeKey = normalizeMergeKey(major, minor);
-      return { targetRank, dragonId: spec.id, spec, mergeKey, elA: major, elB: minor };
-    }
-    return null;
+  const counts = new Map<BaseElement, number>();
+  for (const g of [a, b, c]) {
+    counts.set(g.element, (counts.get(g.element) ?? 0) + 1);
   }
 
-  // Rank II -> III or Rank III -> IV
-  const idA = (a.dragonId ?? a.element) as DragonT2Id;
-  const idB = (b.dragonId ?? b.element) as DragonT2Id;
-  const idC = (c.dragonId ?? c.element) as DragonT2Id;
-
-  const idCounts = new Map<DragonT2Id, number>();
-  for (const id of [idA, idB, idC]) {
-    idCounts.set(id, (idCounts.get(id) ?? 0) + 1);
-  }
-
-  if (idCounts.size === 1) {
-    const spec = getDragonById(idA);
+  if (counts.size === 1) {
+    const el = a.element;
+    const spec = getDragonById(el);
     return {
-      targetRank,
+      phase: 'synthesis',
+      requiredCount: 3,
+      targetRank: 2,
       dragonId: spec.id,
       spec,
-      mergeKey: spec.mergeKey,
-      elA: spec.recipe[0],
-      elB: spec.recipe[1],
+      mergeKey: `${el}_${el}` as MergeKey,
+      elA: el,
+      elB: el,
+      isPureSynthesis: true,
+      goldBonus: PURE_SYNTHESIS_GOLD_BONUS,
     };
   }
 
-  if (idCounts.size === 2) {
-    let majorId: DragonT2Id = idA;
-    let minorId: DragonT2Id = idA;
-    for (const [id, cnt] of idCounts.entries()) {
-      if (cnt === 2) majorId = id;
-      else minorId = id;
+  if (counts.size === 2) {
+    let major: BaseElement = a.element;
+    let minor: BaseElement = a.element;
+    for (const [el, cnt] of counts.entries()) {
+      if (cnt === 2) major = el;
+      else minor = el;
     }
-    const majorSpec = getDragonById(majorId);
-    const minorSpec = getDragonById(minorId);
-
-    // 2 Mono A + 1 Mono B -> Hybrid(A, B) at next rank
-    if (!majorSpec.isHybrid && !minorSpec.isHybrid) {
-      const hybridSpec = getDragonByMergePair(majorSpec.primaryElement, minorSpec.primaryElement);
-      return {
-        targetRank,
-        dragonId: hybridSpec.id,
-        spec: hybridSpec,
-        mergeKey: normalizeMergeKey(majorSpec.primaryElement, minorSpec.primaryElement),
-        elA: majorSpec.primaryElement,
-        elB: minorSpec.primaryElement,
-      };
-    }
-
-    // Shared element ascension: 2x Hybrid(X) + 1x compatible Y -> X at next rank
-    const sharesElement = majorSpec.elements.some((el) => minorSpec.elements.includes(el));
-    if (sharesElement) {
-      return {
-        targetRank,
-        dragonId: majorSpec.id,
-        spec: majorSpec,
-        mergeKey: majorSpec.mergeKey,
-        elA: majorSpec.recipe[0],
-        elB: majorSpec.recipe[1],
-      };
-    }
+    const spec = getDragonByMergePair(major, minor);
+    const mergeKey = normalizeMergeKey(major, minor);
+    return {
+      phase: 'synthesis',
+      requiredCount: 3,
+      targetRank: 2,
+      dragonId: spec.id,
+      spec,
+      mergeKey,
+      elA: major,
+      elB: minor,
+      isPureSynthesis: false,
+      goldBonus: 0,
+    };
   }
 
   return null;
+}
+
+/**
+ * Phase 2 — Strict Species Ascension (Rank II -> III and Rank III -> IV, strictly 2 identical species & rank).
+ * Cross-species merges at Rank II+ are strictly prohibited.
+ */
+export function getPhase2AscensionResult(a: Guardian, b: Guardian): MergeResultInfo | null {
+  if (a.id === b.id) return null;
+  if (a.state !== 'active' || b.state !== 'active') return null;
+  if (a.rank < 2 || a.rank >= 4 || a.rank !== b.rank) return null;
+
+  const idA = getGuardianSpeciesId(a);
+  const idB = getGuardianSpeciesId(b);
+  if (!idA || idA !== idB) return null;
+
+  const spec = getDragonById(idA);
+  const targetRank = (a.rank + 1) as DragonRank;
+  return {
+    phase: 'ascension',
+    requiredCount: 2,
+    targetRank,
+    dragonId: spec.id,
+    spec,
+    mergeKey: spec.mergeKey,
+    elA: spec.recipe[0],
+    elB: spec.recipe[1],
+    isPureSynthesis: false,
+    goldBonus: 0,
+  };
 }
 
 export function getMergePreviewText(spec: DragonT2Spec, targetRank: DragonRank): string {
@@ -654,11 +673,16 @@ export function getMergePreviewText(spec: DragonT2Spec, targetRank: DragonRank):
   return `→ ${spec.nameRu} ${roman}`;
 }
 
-export function getEffectiveDps(spec: DragonT2Spec, rank: DragonRank = 2, hasteMult = 1): number {
+export function getEffectiveDps(
+  spec: DragonT2Spec,
+  rank: DragonRank = 2,
+  hasteMult = 1,
+  lordDamageMult = 1
+): number {
   const dmgMult = RANK_DAMAGE_MULT[rank];
   const cdMult = RANK_COOLDOWN_MULT[rank];
   const shots = spec.shotsPerAttack ?? 1;
   const critAvg = spec.critChance && spec.critMult ? 1 + spec.critChance * (spec.critMult - 1) : 1;
   const effectiveCooldown = (spec.cooldown * cdMult) / Math.max(0.5, hasteMult);
-  return Math.round(((spec.damage * dmgMult * shots * critAvg) / effectiveCooldown) * 10) / 10;
+  return Math.round(((spec.damage * dmgMult * lordDamageMult * shots * critAvg) / effectiveCooldown) * 10) / 10;
 }

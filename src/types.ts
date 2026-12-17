@@ -57,6 +57,7 @@ export interface Guardian {
   flipX: boolean;
   recoil: number;
   victoryJumpPhase: number;
+  investedGold: number;
   pendingAttack?: {
     targetId: number;
     damage: number;
@@ -72,6 +73,7 @@ export interface MergeVfxEntity {
   targetRank: DragonRank;
   elA: ElementType;
   elB: ElementType;
+  investedGold: number;
   t: number;
   duration: number;
   peakFlashTriggered: boolean;

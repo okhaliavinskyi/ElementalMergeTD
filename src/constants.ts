@@ -43,6 +43,20 @@ export const MAX_SUMMON_COST = 60;
 export const BLESSED_SUMMON_INTERVAL = 6;
 export const DISMISS_REFUND_RATE = 0.6;
 export const PASSIVE_GOLD_PER_SEC = 2.0;
+export const PURE_SYNTHESIS_GOLD_BONUS = 15;
+
+export const RANK_R1_EQUIVALENT: Record<1 | 2 | 3 | 4, number> = {
+  1: 1,
+  2: 3,
+  3: 6,
+  4: 12,
+};
+
+export const ELEMENTAL_LORD_AURA_BONUS: Record<2 | 3 | 4, number> = {
+  2: 0.2,
+  3: 0.3,
+  4: 0.45,
+};
 
 // Path starts from lower-left forest road and marches UP toward the Magical Castle Gate!
 export const ENEMY_PATH_FULL_UV: Vec2[] = [
@@ -159,6 +173,6 @@ export const WAVES: WaveEntry[][] = [
     { kind: 'stone_golem', count: 1, interval: 2.4, hpScale: 1.7 },
     { kind: 'shield_knight', count: 6, interval: 1.0, hpScale: 1.8 },
     { kind: 'imp', count: 10, interval: 0.78, hpScale: 1.8 },
-    { kind: 'magma_golem', count: 1, interval: 2.8, hpScale: 2.3 },
+    { kind: 'magma_golem', count: 1, interval: 2.8, hpScale: 2.5 },
   ],
 ];
