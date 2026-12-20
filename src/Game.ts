@@ -38,6 +38,7 @@ import {
   MAX_SUMMON_COST_CASUAL,
   MAX_SUMMON_COST_HARD,
   MAX_SUMMON_COST_INFLATION,
+  MICRO_QUESTS,
   PASSIVE_GOLD_PER_SEC,
   PITY_OCCUPIED_THRESHOLD,
   RANK_R1_EQUIVALENT,
@@ -75,17 +76,20 @@ import {
   Enemy,
   EnemyKind,
   FloatingText,
+  FtueStep,
   GameMode,
   GameStatus,
   GoldCoinParticle,
   GroundPuddle,
   Guardian,
   MergeVfxEntity,
+  MicroQuestState,
   MutatorId,
   PedestalSlamTelegraph,
   Projectile,
   SoloRank,
   SpriteAsset,
+  TimeScale,
   Vec2,
   VfxEffect,
 } from './types';
@@ -238,9 +242,22 @@ export class Game {
   private status: GameStatus = 'playing';
   private mode: GameMode = 'casual';
   private modeModalOpen = true;
+  private modeModalOpenedMidRun = false;
+  private modeBeforeModal: GameMode = 'casual';
+  private mutatorsBeforeModal = new Set<MutatorId>();
+  private baseHpBeforeModal = CASUAL_MODE_BASE_HP;
+  private baseMaxHpBeforeModal = CASUAL_MODE_BASE_HP;
   private activeMutators = new Set<MutatorId>();
   private runRecorded = false;
-  private timeScale: 1 | 2 = 1;
+  private timeScale: TimeScale = 1;
+  private ftueStep: FtueStep = Storage.ftueCompleted ? 'done' : 'summon';
+  private welcomeToastTimer = 0;
+  private lastTapGuardianId: number | null = null;
+  private lastTapTimeMs = 0;
+  private microQuests: MicroQuestState[] = [];
+  private questTransitionTimer = 0;
+  private questCompleteToast: { title: string; reward: number; timer: number; duration: number } | null = null;
+  private questPillDoneFade = 0;
   private baseHp = CASUAL_MODE_BASE_HP;
   private baseMaxHp = CASUAL_MODE_BASE_HP;
 
@@ -366,6 +383,7 @@ export class Game {
   private conceptsBtnRect: Rect = { x: GAME_WIDTH - 332, y: 18, w: 118, h: 86 };
   private speedBtnRect: Rect = { x: GAME_WIDTH - 434, y: 18, w: 90, h: 86 };
   private treasuryChestRect: Rect = { x: 822, y: 118, w: 242, h: 82 };
+  private modeBadgeRect: Rect = { x: 18, y: 116, w: 222, h: 42 };
   private waveTelegraphRect: Rect = { x: 18, y: 168, w: 422, h: 74 };
 
   // Bottom Action Bar hitboxes
@@ -397,6 +415,7 @@ export class Game {
     twin_eclipse: { x: 104, y: 1324, w: 872, h: 148 },
   };
   private modeStartBtnRect: Rect = { x: 240, y: 1528, w: 600, h: 114 };
+  private modeContinueBtnRect: Rect = { x: 290, y: 1712, w: 500, h: 62 };
 
   private bookCloseBtnRect: Rect = { x: 944, y: 104, w: 78, h: 78 };
   private bookTabTitansRect: Rect = { x: 64, y: 208, w: 462, h: 58 };
@@ -419,7 +438,15 @@ export class Game {
     this.initAmbientParticles();
     this.computeBookCardRects();
     this.setupInput();
-    this.resetGame(true);
+    const isFirstEverVisit = !Storage.ftueCompleted && Storage.totalRuns === 0;
+    if (isFirstEverVisit) {
+      this.mode = 'casual';
+      this.activeMutators.clear();
+      this.resetGame(false);
+      this.welcomeToastTimer = 4.2;
+    } else {
+      this.resetGame(true);
+    }
   }
 
   private initAmbientParticles(): void {
@@ -625,12 +652,26 @@ export class Game {
   public resetGame(openModeModal = false): void {
     this.status = 'playing';
     this.modeModalOpen = openModeModal;
+    this.modeModalOpenedMidRun = false;
     this.runRecorded = false;
     this.lastRunResult = null;
     if (this.mode === 'casual') {
       this.activeMutators.clear();
     }
     this.timeScale = 1;
+    this.ftueStep = Storage.ftueCompleted ? 'done' : 'summon';
+    this.welcomeToastTimer = 0;
+    this.lastTapGuardianId = null;
+    this.lastTapTimeMs = 0;
+    this.microQuests = MICRO_QUESTS.map((q) => ({
+      id: q.id,
+      completed: false,
+      rewarded: false,
+      flashTimer: 0,
+    }));
+    this.questTransitionTimer = 0;
+    this.questCompleteToast = null;
+    this.questPillDoneFade = 0;
     this.baseMaxHp = this.computeModeBaseHp();
     this.baseHp = this.baseMaxHp;
     this.gold = STARTING_GOLD;
@@ -1098,6 +1139,7 @@ export class Game {
     this.gold -= cost;
     this.summonCount++;
     this.blessedCounter++;
+    this.welcomeToastTimer = 0;
 
     const blessedInterval = this.getBlessedInterval();
     const isBlessed = this.blessedCounter >= blessedInterval;
@@ -1280,7 +1322,11 @@ export class Game {
     this.idleTimer += rawDt;
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 35);
     if (this.hitStopCooldown > 0) this.hitStopCooldown = Math.max(0, this.hitStopCooldown - rawDt);
+    if (this.welcomeToastTimer > 0) {
+      this.welcomeToastTimer = Math.max(0, this.welcomeToastTimer - rawDt);
+    }
     this.updateCameraAndCinematics(rawDt);
+    this.updateMicroQuests(rawDt);
 
     // Process cascaded 60ms Ascension Wave visuals using rawDt
     if (this.ascensionCascadeQueue.length > 0) {
@@ -2062,7 +2108,139 @@ export class Game {
     return null;
   }
 
+  private findBestFreeCombatSlot(): number {
+    const priority = [3, 4, 5, 1, 2, 0, 7, 6];
+    for (const slot of priority) {
+      if (!this.isSlotOccupied(slot)) return slot;
+    }
+    return -1;
+  }
+
+  private completeFtue(fx?: number, fy?: number): void {
+    if (this.ftueStep === 'done') return;
+    this.ftueStep = 'done';
+    this.welcomeToastTimer = 0;
+    Storage.markFtueCompleted();
+    audioEngine.playUiPopSynth(1.25);
+    const sx = fx ?? GAME_WIDTH * 0.5;
+    const sy = fy ?? 540;
+    if (this.vfx.length < 300) {
+      for (let i = 0; i < 10; i++) {
+        const ang = (Math.PI * 2 * i) / 10 + Math.random() * 0.25;
+        const spd = 95 + Math.random() * 115;
+        this.vfx.push({
+          kind: 'spark',
+          x: sx,
+          y: sy - 24,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 40,
+          color: i % 2 === 0 ? '#ffe55c' : '#73ff9d',
+          size: 7 + Math.random() * 4,
+          t: 0,
+          duration: 0.5 + Math.random() * 0.16,
+          rotation: Math.random() * Math.PI,
+          rotSpeed: (Math.random() - 0.5) * 10,
+        });
+      }
+    }
+    this.addFloatingText('✨ Отлично! В бой!', GAME_WIDTH * 0.5, 420, '#ffe885', 30);
+  }
+
+  private getMicroQuestPillRect(): Rect {
+    if (this.waitingNextWave && this.waveIndex < WAVES.length - 1) {
+      return { x: 18, y: 252, w: 422, h: 56 };
+    }
+    return { x: 18, y: 168, w: 396, h: 60 };
+  }
+
+  private updateMicroQuests(rawDt: number): void {
+    if (this.questTransitionTimer > 0) {
+      this.questTransitionTimer = Math.max(0, this.questTransitionTimer - rawDt);
+    }
+    if (this.questPillDoneFade > 0) {
+      this.questPillDoneFade = Math.max(0, this.questPillDoneFade - rawDt);
+    }
+    if (this.questCompleteToast) {
+      this.questCompleteToast.timer += rawDt;
+      if (this.questCompleteToast.timer >= this.questCompleteToast.duration) {
+        this.questCompleteToast = null;
+      }
+    }
+
+    for (let i = 0; i < MICRO_QUESTS.length; i++) {
+      const def = MICRO_QUESTS[i];
+      const state = this.microQuests[i];
+      if (!state) continue;
+
+      if ((state.flashTimer ?? 0) > 0) {
+        state.flashTimer = Math.max(0, (state.flashTimer ?? 0) - rawDt);
+      }
+
+      if (state.rewarded) continue;
+
+      let satisfied = false;
+      if (def.id === 'wing_r3') {
+        satisfied = this.guardians.some((g) => g.rank >= 3);
+      } else if (def.id === 'altar_lv2') {
+        satisfied = this.altarLevel >= 2;
+      } else if (def.id === 'titan_r7') {
+        satisfied = this.guardians.some((g) => g.rank === 7);
+      }
+
+      if (satisfied) {
+        state.completed = true;
+        state.rewarded = true;
+        state.flashTimer = 1.15;
+        this.questTransitionTimer = 1.15;
+
+        const qr = this.getMicroQuestPillRect();
+        const px = qr.x + qr.w * 0.5;
+        const py = qr.y + qr.h * 0.5;
+
+        this.awardGold(def.rewardGold, px, py, true);
+        audioEngine.playQuestCompleteSynth();
+
+        const burstColors = ['#ffe55c', '#73ff9d', '#fff8d4', '#ffaa3b'];
+        if (this.vfx.length < 280) {
+          for (let c = 0; c < 12; c++) {
+            const ang = (Math.PI * 2 * c) / 12 + Math.random() * 0.2;
+            const spd = 90 + Math.random() * 145;
+            this.vfx.push({
+              kind: c % 2 === 0 ? 'confetti' : 'spark',
+              x: px,
+              y: py,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 50,
+              color: burstColors[c % burstColors.length],
+              size: c % 2 === 0 ? 10 + Math.random() * 4 : 7 + Math.random() * 3,
+              t: 0,
+              duration: 0.72 + Math.random() * 0.25,
+              rotation: Math.random() * Math.PI,
+              rotSpeed: (Math.random() - 0.5) * 12,
+            });
+          }
+        }
+
+        this.questCompleteToast = {
+          title: def.title,
+          reward: def.rewardGold,
+          timer: 0,
+          duration: 2.0,
+        };
+
+        if (this.microQuests.every((q) => q.rewarded)) {
+          this.questPillDoneFade = 2.6;
+        }
+      }
+    }
+  }
+
   private executeMerge(participants: Guardian[], targetSlot: number, res: MergeResultInfo): void {
+    Storage.recordMerge();
+    this.welcomeToastTimer = 0;
+    if (this.ftueStep === 'summon' || this.ftueStep === 'merge') {
+      this.ftueStep = 'position';
+    }
     const targetPos = this.getSlotPos(targetSlot);
     const totalInvested = participants.reduce((sum, g) => sum + g.investedGold, 0);
     const removeIds = new Set(participants.map((g) => g.id));
@@ -4650,15 +4828,19 @@ export class Game {
         if (this.hitRect(p, this.modeCasualCardRect)) {
           this.mode = 'casual';
           this.activeMutators.clear();
-          this.baseMaxHp = this.computeModeBaseHp();
-          this.baseHp = this.baseMaxHp;
+          if (!this.modeModalOpenedMidRun) {
+            this.baseMaxHp = this.computeModeBaseHp();
+            this.baseHp = this.baseMaxHp;
+          }
           audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 1.05 });
           return;
         }
         if (this.hitRect(p, this.modeHardCardRect)) {
           this.mode = 'hard';
-          this.baseMaxHp = this.computeModeBaseHp();
-          this.baseHp = this.baseMaxHp;
+          if (!this.modeModalOpenedMidRun) {
+            this.baseMaxHp = this.computeModeBaseHp();
+            this.baseHp = this.baseMaxHp;
+          }
           audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 0.92 });
           return;
         }
@@ -4673,8 +4855,10 @@ export class Game {
             } else {
               this.activeMutators.add(mutId);
             }
-            this.baseMaxHp = this.computeModeBaseHp();
-            this.baseHp = this.baseMaxHp;
+            if (!this.modeModalOpenedMidRun) {
+              this.baseMaxHp = this.computeModeBaseHp();
+              this.baseHp = this.baseMaxHp;
+            }
             audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 1.14 });
             return;
           }
@@ -4682,6 +4866,16 @@ export class Game {
         if (this.hitRect(p, this.modeStartBtnRect)) {
           audioEngine.playSfx('sfx_guardian_aura_chord', { x: p.x, volume: 0.9 });
           this.resetGame(false);
+          return;
+        }
+        if (this.modeModalOpenedMidRun && this.hitRect(p, this.modeContinueBtnRect)) {
+          this.mode = this.modeBeforeModal;
+          this.activeMutators = new Set(this.mutatorsBeforeModal);
+          this.baseMaxHp = this.baseMaxHpBeforeModal;
+          this.baseHp = this.baseHpBeforeModal;
+          this.modeModalOpen = false;
+          this.modeModalOpenedMidRun = false;
+          audioEngine.playUiPopSynth(0.95);
           return;
         }
         return;
@@ -4746,8 +4940,20 @@ export class Game {
         return;
       }
       if (this.hitRect(p, this.speedBtnRect)) {
-        this.timeScale = this.timeScale === 1 ? 2 : 1;
-        audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: this.timeScale === 2 ? 1.15 : 0.95 });
+        this.timeScale = this.timeScale === 1 ? 2 : this.timeScale === 2 ? 3 : 1;
+        audioEngine.playUiPopSynth(0.95 + this.timeScale * 0.14);
+        return;
+      }
+      if (this.hitRect(p, this.modeBadgeRect)) {
+        audioEngine.playUiPopSynth(1.05);
+        this.selectedId = null;
+        this.modeBeforeModal = this.mode;
+        this.mutatorsBeforeModal = new Set(this.activeMutators);
+        this.baseHpBeforeModal = this.baseHp;
+        this.baseMaxHpBeforeModal = this.baseMaxHp;
+        this.modeModalOpenedMidRun =
+          this.waveIndex > 0 || this.summonCount > 0 || this.enemies.length > 0;
+        this.modeModalOpen = true;
         return;
       }
 
@@ -4831,6 +5037,7 @@ export class Game {
             if (this.isSlotOccupied(i)) continue;
             const pos = this.getSlotPos(i);
             if (Math.hypot(p.x - pos.x, p.y - (pos.y - 20)) < 76) {
+              const prevSlot = sel.slotIndex;
               const fromPos = this.getGuardianRenderPos(sel);
               sel.slotIndex = i;
               sel.pendingAttack = undefined;
@@ -4844,6 +5051,14 @@ export class Game {
               };
               this.selectedId = null;
               audioEngine.playSwapWhooshSynth(pos.x);
+              if (
+                this.ftueStep === 'position' &&
+                i < COMBAT_SLOT_COUNT &&
+                (prevSlot >= COMBAT_SLOT_COUNT ||
+                  !this.guardians.some((g) => g.state === 'active' && g.slotIndex >= COMBAT_SLOT_COUNT))
+              ) {
+                this.completeFtue(pos.x, pos.y);
+              }
               return;
             }
           }
@@ -4908,6 +5123,7 @@ export class Game {
           audioEngine.playUiPopSynth(0.92);
           audioEngine.playSfx('sfx_tile_swap', { x: targetPos.x, playbackRate: 0.78 });
         } else if (!occupant) {
+          const oldSlot = dragged.slotIndex;
           dragged.slotIndex = targetSlot;
           dragged.pendingAttack = undefined;
           dragged.swapArc = {
@@ -4919,6 +5135,14 @@ export class Game {
             duration: 0.22,
           };
           audioEngine.playSwapWhooshSynth(targetPos.x);
+          if (
+            this.ftueStep === 'position' &&
+            targetSlot < COMBAT_SLOT_COUNT &&
+            (oldSlot >= COMBAT_SLOT_COUNT ||
+              !this.guardians.some((g) => g.state === 'active' && g.slotIndex >= COMBAT_SLOT_COUNT))
+          ) {
+            this.completeFtue(targetPos.x, targetPos.y);
+          }
         } else {
           const interaction = this.evaluatePairInteraction(dragged, occupant);
           if (interaction.kind === 'merge_ready') {
@@ -4948,6 +5172,13 @@ export class Game {
               duration: 0.22,
             };
             audioEngine.playSwapWhooshSynth((oldPos.x + targetPos.x) * 0.5);
+            if (
+              this.ftueStep === 'position' &&
+              ((oldSlot >= COMBAT_SLOT_COUNT && targetSlot < COMBAT_SLOT_COUNT) ||
+                (oldSlot < COMBAT_SLOT_COUNT && targetSlot >= COMBAT_SLOT_COUNT))
+            ) {
+              this.completeFtue(targetPos.x, targetPos.y);
+            }
           }
         }
       } else {
@@ -4962,6 +5193,52 @@ export class Game {
 
   private handleGuardianTap(tapped: Guardian): void {
     const pos = this.getSlotPos(tapped.slotIndex);
+    const nowMs = performance.now();
+
+    // Double-tap auto-deploy from meadow sanctuary onto the best free road combat pedestal
+    if (
+      tapped.state === 'active' &&
+      tapped.slotIndex >= COMBAT_SLOT_COUNT &&
+      this.lastTapGuardianId === tapped.id &&
+      nowMs - this.lastTapTimeMs <= 340
+    ) {
+      const bestSlot = this.findBestFreeCombatSlot();
+      if (bestSlot !== -1) {
+        const toPos = this.getSlotPos(bestSlot);
+        tapped.slotIndex = bestSlot;
+        tapped.pendingAttack = undefined;
+        tapped.swapArc = {
+          fromX: pos.x,
+          fromY: pos.y,
+          toX: toPos.x,
+          toY: toPos.y,
+          t: 0,
+          duration: 0.22,
+        };
+        this.triggerGuardianSpring(tapped, 1.18, 0.84, 0.26);
+        this.selectedId = null;
+        this.lastTapGuardianId = null;
+        this.lastTapTimeMs = 0;
+        audioEngine.playSwapWhooshSynth(toPos.x);
+        this.vfx.push({
+          kind: 'shockwave_ring',
+          x: toPos.x,
+          y: toPos.y - 14,
+          color: ELEMENT_COLORS[tapped.element],
+          secondaryColor: '#fff7c2',
+          size: 130,
+          t: 0,
+          duration: 0.34,
+        });
+        this.addFloatingText('На боевой пост!', toPos.x, toPos.y - 84, '#ffe885', 24);
+        if (this.ftueStep === 'position') {
+          this.completeFtue(toPos.x, toPos.y);
+        }
+        return;
+      }
+    }
+    this.lastTapGuardianId = tapped.id;
+    this.lastTapTimeMs = nowMs;
 
     if (this.selectedId === tapped.id) {
       this.selectedId = null;
@@ -5027,9 +5304,11 @@ export class Game {
     // World/arena layer with Camera Zoom-Punch (keeps HUD, inspector, modals & pointer hitboxes 1:1)
     ctx.save();
     if (this.cameraZoom > 1.0004) {
-      ctx.translate(this.cameraFocusX, this.cameraFocusY);
-      ctx.scale(this.cameraZoom, this.cameraZoom);
-      ctx.translate(-this.cameraFocusX, -this.cameraFocusY);
+      const z = this.cameraZoom;
+      const tx = Math.max(GAME_WIDTH * (1 - z), Math.min(0, this.cameraFocusX * (1 - z)));
+      const ty = Math.max(GAME_HEIGHT * (1 - z), Math.min(0, this.cameraFocusY * (1 - z)));
+      ctx.translate(tx, ty);
+      ctx.scale(z, z);
     }
 
     ctx.drawImage(this.assets.arenaBgFull, 0, 0, GAME_WIDTH, GAME_HEIGHT);
@@ -5039,9 +5318,12 @@ export class Game {
     ctx.restore();
 
     this.renderTopHUD();
+    this.renderMicroQuestPill();
     this.renderBottomActionBar();
     this.renderGoldParticles();
+    this.renderFtueGuide();
     this.renderIdleHint();
+    this.renderWelcomeAndQuestToasts();
 
     // Fullscreen white-gold awakening flash above world
     if (this.ritualFlashAlpha > 0.004) {
@@ -7059,10 +7341,41 @@ export class Game {
     this.drawOutlinedText(`${this.gold}`, 446, 71, '#ffe47a', 32, 'left');
     ctx.restore();
 
-    // x2 Speed button
+    // x1 / x2 / x3 Speed button
     const sb = this.speedBtnRect;
-    ctx.drawImage(this.assets.btnBlueAction.canvas, sb.x, sb.y, sb.w, sb.h);
-    this.drawOutlinedText(`x${this.timeScale}`, sb.x + sb.w * 0.5, sb.y + 54, '#ffffff', 30, 'center');
+    ctx.save();
+    const speedGrad = ctx.createLinearGradient(sb.x, sb.y, sb.x, sb.y + sb.h);
+    let speedStroke = '#7ec8ff';
+    let speedTextColor = '#ffffff';
+    if (this.timeScale === 1) {
+      speedGrad.addColorStop(0, '#3e8ee8');
+      speedGrad.addColorStop(1, '#1c4d94');
+      speedStroke = '#9be0ff';
+      speedTextColor = '#eef9ff';
+    } else if (this.timeScale === 2) {
+      speedGrad.addColorStop(0, '#ffcb4d');
+      speedGrad.addColorStop(1, '#c46c0a');
+      speedStroke = '#fff1a6';
+      speedTextColor = '#fff7c9';
+      ctx.shadowColor = 'rgba(255, 200, 64, 0.72)';
+      ctx.shadowBlur = 12;
+    } else {
+      speedGrad.addColorStop(0, '#ff6d3b');
+      speedGrad.addColorStop(1, '#a81c1c');
+      speedStroke = '#ffe55c';
+      speedTextColor = '#ffe875';
+      ctx.shadowColor = 'rgba(255, 86, 44, 0.85)';
+      ctx.shadowBlur = 16;
+    }
+    ctx.fillStyle = speedGrad;
+    ctx.strokeStyle = speedStroke;
+    ctx.lineWidth = this.timeScale === 3 ? 4 : 3;
+    ctx.beginPath();
+    ctx.roundRect(sb.x, sb.y, sb.w, sb.h, 18);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    this.drawOutlinedText(`×${this.timeScale}`, sb.x + sb.w * 0.5, sb.y + 54, speedTextColor, 32, 'center');
 
     // Concepts Showcase button
     const cb = this.conceptsBtnRect;
@@ -7089,18 +7402,27 @@ export class Game {
     // Pause button
     this.drawSprite(this.assets.btnPause, this.pauseBtnRect.x + 43, this.pauseBtnRect.y + 43, 86, 86);
 
-    // Compact Mode Pill below top bar (never overlaps centered Boss HP bar at x=270..810)
+    // Compact clickable Mode Pill below top bar (1:1 with this.modeBadgeRect, never overlaps Boss HP bar at x=270..810)
+    const mbadge = this.modeBadgeRect;
     const isHard = this.mode === 'hard';
     const mutCount = isHard ? this.activeMutators.size : 0;
-    const modeTag = isHard ? (mutCount > 0 ? `🔥 HARD +${mutCount}⚡` : '🔥 HARD') : '🌟 ХРОНИКИ';
-    ctx.fillStyle = isHard ? 'rgba(54, 18, 16, 0.88)' : 'rgba(22, 36, 26, 0.86)';
+    const modeTag = isHard ? (mutCount > 0 ? `🔥 HARD +${mutCount}⚡ ▾` : '🔥 HARD ▾') : '🌟 ХРОНИКИ ▾';
+    ctx.fillStyle = isHard ? 'rgba(54, 18, 16, 0.90)' : 'rgba(22, 36, 26, 0.88)';
     ctx.strokeStyle = isHard ? '#ff6a3d' : '#73ff9d';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(18, 120, 218, 36, 12);
+    ctx.roundRect(mbadge.x, mbadge.y, mbadge.w, mbadge.h, 13);
     ctx.fill();
     ctx.stroke();
-    this.drawOutlinedText(modeTag, 127, 145, isHard ? '#ffd2a6' : '#c6ffd6', 18, 'center');
+    this.drawFittedOutlinedText(
+      modeTag,
+      mbadge.x + mbadge.w * 0.5,
+      mbadge.y + mbadge.h * 0.5 + 7,
+      mbadge.w - 18,
+      isHard ? '#ffd2a6' : '#c6ffd6',
+      18,
+      'center'
+    );
 
     // 4 Interest Treasure Chests near Castle Gate (top-right wall, x: 822..1064)
     const tr = this.treasuryChestRect;
@@ -7246,16 +7568,24 @@ export class Game {
       this.guardians.length + this.activeMergeAnimations.length >= TOTAL_SLOT_COUNT;
 
     if (action) {
+      const ftuePulse =
+        this.ftueStep === 'merge' ? 0.5 + 0.5 * Math.sin(this.totalTime * 7) : 0;
       const grad = ctx.createLinearGradient(mb.x, mb.y, mb.x, mb.y + mb.h);
       grad.addColorStop(0, '#44d678');
       grad.addColorStop(1, '#1a7a3e');
+      ctx.save();
       ctx.fillStyle = grad;
-      ctx.strokeStyle = '#ffe55c';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = ftuePulse > 0 ? '#fff6a6' : '#ffe55c';
+      ctx.lineWidth = ftuePulse > 0 ? 4 + ftuePulse * 3.5 : 4;
+      if (ftuePulse > 0) {
+        ctx.shadowColor = `rgba(255, 229, 92, ${0.55 + ftuePulse * 0.45})`;
+        ctx.shadowBlur = 12 + ftuePulse * 14;
+      }
       ctx.beginPath();
       ctx.roundRect(mb.x, mb.y, mb.w, mb.h, 24);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
       this.drawFittedOutlinedText(action.labelTop, mb.x + mb.w * 0.5, mb.y + 54, mb.w - 22, '#ffffff', 21, 'center');
       this.drawFittedOutlinedText(action.labelBottom, mb.x + mb.w * 0.5, mb.y + 92, mb.w - 22, '#ffe885', 17, 'center');
     } else if (boardFullNoMerge) {
@@ -7376,25 +7706,34 @@ export class Game {
       ctx.stroke();
 
       this.drawFittedOutlinedText(
-        `⬆️ АЛТАРЬ ${RANK_ROMAN[nextLevel]} (${upgradeCost}🪙)`,
+        `▲ АЛТАРЬ ${RANK_ROMAN[nextLevel]}`,
         rb.x + rb.w * 0.5,
-        rb.y + 52,
-        rb.w - 22,
-        canUpgrade ? '#ffffff' : '#c7b495',
-        20,
+        rb.y + 42,
+        rb.w - 24,
+        canUpgrade ? '#ffffff' : '#dfd0b4',
+        21,
         'center'
+      );
+      this.drawGoldCoin(rb.x + rb.w * 0.5 - 38, rb.y + 68, 12);
+      this.drawOutlinedText(
+        `${upgradeCost}`,
+        rb.x + rb.w * 0.5 - 19,
+        rb.y + 76,
+        canUpgrade ? '#fff4b8' : '#e6cfa3',
+        21,
+        'left'
       );
       const ascendHint =
         ascendCount > 0
-          ? `Возвыш. R${fromRank}→R${nextLevel} (↑${ascendCount})`
+          ? `Возвыш. R${fromRank}→R${nextLevel} (+${ascendCount})`
           : `Волна Возвыш. R${fromRank}→R${nextLevel}`;
       this.drawFittedOutlinedText(
         ascendHint,
         rb.x + rb.w * 0.5,
-        rb.y + 92,
+        rb.y + 108,
         rb.w - 24,
         canUpgrade ? '#fff4b8' : '#9c8b70',
-        17,
+        16,
         'center'
       );
     } else {
@@ -7908,8 +8247,395 @@ export class Game {
     }
   }
 
+  private renderMicroQuestPill(): void {
+    if (this.status !== 'playing' || this.dragonBookOpen || this.modeModalOpen) return;
+
+    const flashingIdx = this.microQuests.findIndex((q) => (q.flashTimer ?? 0) > 0);
+    const activeIdx =
+      flashingIdx !== -1 ? flashingIdx : this.microQuests.findIndex((q) => !q.rewarded);
+
+    if (activeIdx === -1 && this.questPillDoneFade <= 0) return;
+
+    const ctx = this.ctx;
+    const qr = this.getMicroQuestPillRect();
+    const isAllDoneBadge = activeIdx === -1;
+    const completedCount = this.microQuests.filter((q) => q.rewarded).length;
+
+    ctx.save();
+    if (isAllDoneBadge) {
+      ctx.globalAlpha = Math.min(1, this.questPillDoneFade / 0.8);
+      ctx.fillStyle = 'rgba(20, 42, 26, 0.90)';
+      ctx.strokeStyle = '#73ff9d';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(qr.x, qr.y, qr.w, qr.h, 15);
+      ctx.fill();
+      ctx.stroke();
+      this.drawFittedOutlinedText(
+        `✦ ${completedCount}/${MICRO_QUESTS.length} Все задания выполнены!`,
+        qr.x + qr.w * 0.5,
+        qr.y + qr.h * 0.5 + 6,
+        qr.w - 24,
+        '#c6ffd6',
+        17,
+        'center'
+      );
+      ctx.restore();
+      return;
+    }
+
+    const def = MICRO_QUESTS[activeIdx];
+    const state = this.microQuests[activeIdx];
+    const isFlashing = (state?.flashTimer ?? 0) > 0;
+    const flashPulse = isFlashing ? 0.5 + 0.5 * Math.sin(this.totalTime * 18) : 0;
+
+    const bgGrad = ctx.createLinearGradient(qr.x, qr.y, qr.x, qr.y + qr.h);
+    if (isFlashing) {
+      bgGrad.addColorStop(0, 'rgba(66, 54, 18, 0.95)');
+      bgGrad.addColorStop(1, 'rgba(34, 48, 22, 0.94)');
+    } else {
+      bgGrad.addColorStop(0, 'rgba(24, 19, 14, 0.88)');
+      bgGrad.addColorStop(1, 'rgba(16, 12, 9, 0.88)');
+    }
+    ctx.fillStyle = bgGrad;
+    ctx.strokeStyle = isFlashing ? '#ffe875' : '#c89b54';
+    ctx.lineWidth = isFlashing ? 3.5 : 2.5;
+    if (isFlashing) {
+      ctx.shadowColor = `rgba(255, 229, 92, ${0.45 + flashPulse * 0.5})`;
+      ctx.shadowBlur = 12 + flashPulse * 10;
+    }
+    ctx.beginPath();
+    ctx.roundRect(qr.x, qr.y, qr.w, qr.h, 15);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    const stepLabel = isFlashing ? '✓' : `${activeIdx + 1}/${MICRO_QUESTS.length}`;
+    ctx.save();
+    ctx.fillStyle = isFlashing ? '#2c7d41' : 'rgba(200, 155, 84, 0.22)';
+    ctx.strokeStyle = isFlashing ? '#73ff9d' : '#c89b54';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(qr.x + 8, qr.y + 10, 46, qr.h - 20, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    this.drawOutlinedText(
+      stepLabel,
+      qr.x + 31,
+      qr.y + qr.h * 0.5 + 6,
+      isFlashing ? '#b8ffd0' : '#ffe599',
+      17,
+      'center'
+    );
+
+    const rewardBadgeW = 72;
+    const textX = qr.x + 62;
+    const textMaxW = qr.w - 62 - rewardBadgeW - 14;
+    this.drawFittedOutlinedText(
+      isFlashing ? `Выполнено! +${def.rewardGold}` : def.title,
+      textX,
+      qr.y + qr.h * 0.5 + 6,
+      textMaxW,
+      isFlashing ? '#b8ffd0' : '#f7ead2',
+      16,
+      'left'
+    );
+
+    const rx = qr.x + qr.w - rewardBadgeW;
+    const ry = qr.y + qr.h * 0.5;
+    this.drawGoldCoin(rx + 12, ry, 10);
+    this.drawOutlinedText(
+      `+${def.rewardGold}`,
+      rx + 26,
+      ry + 6,
+      isFlashing ? '#73ff9d' : '#ffe55c',
+      17,
+      'left'
+    );
+  }
+
+  private renderWelcomeAndQuestToasts(): void {
+    if (this.status !== 'playing' || this.dragonBookOpen || this.modeModalOpen) return;
+    const ctx = this.ctx;
+    const isBetweenWaves = this.waitingNextWave && this.waveIndex < WAVES.length - 1;
+
+    let welcomeBottomY = 0;
+    if (this.welcomeToastTimer > 0) {
+      const alpha = Math.min(1, this.welcomeToastTimer / 0.75);
+      const pw = 620;
+      const ph = 56;
+      const px = (GAME_WIDTH - pw) * 0.5;
+      const py = isBetweenWaves ? 326 : 266;
+      welcomeBottomY = py + ph;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const g = ctx.createLinearGradient(px, py, px, py + ph);
+      g.addColorStop(0, 'rgba(34, 48, 28, 0.94)');
+      g.addColorStop(1, 'rgba(18, 28, 16, 0.94)');
+      ctx.fillStyle = g;
+      ctx.strokeStyle = '#ffe55c';
+      ctx.lineWidth = 3;
+      ctx.shadowColor = 'rgba(255, 229, 92, 0.45)';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 20);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      this.drawFittedOutlinedText(
+        '🛡️ Защити замок! Нажми SUMMON',
+        GAME_WIDTH * 0.5,
+        py + 37,
+        pw - 36,
+        '#ffe885',
+        26,
+        'center'
+      );
+      ctx.restore();
+    }
+
+    if (this.questCompleteToast) {
+      const t = this.questCompleteToast;
+      const p = t.timer / t.duration;
+      const fadeIn = Math.min(1, t.timer / 0.18);
+      const fadeOut = p > 0.72 ? (1 - p) / 0.28 : 1;
+      const alpha = Math.max(0, Math.min(1, fadeIn * fadeOut));
+      const pop = t.timer < 0.18 ? 0.88 + 0.12 * fadeIn : 1;
+
+      const pw = 650;
+      const ph = 64;
+      const cx = GAME_WIDTH * 0.5;
+      let cy = isBetweenWaves ? 360 : 292;
+      if (welcomeBottomY > 0) {
+        cy = Math.max(cy, welcomeBottomY + 18 + ph * 0.5);
+      }
+      if (this.titanAwakenedBanner) {
+        cy = Math.max(cy, 452);
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(cx, cy);
+      ctx.scale(pop, pop);
+      const tg = ctx.createLinearGradient(-pw * 0.5, -ph * 0.5, -pw * 0.5, ph * 0.5);
+      tg.addColorStop(0, 'rgba(46, 78, 32, 0.96)');
+      tg.addColorStop(1, 'rgba(22, 42, 20, 0.96)');
+      ctx.fillStyle = tg;
+      ctx.strokeStyle = '#ffe55c';
+      ctx.lineWidth = 3.5;
+      ctx.shadowColor = 'rgba(255, 229, 92, 0.65)';
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.roundRect(-pw * 0.5, -ph * 0.5, pw, ph, 22);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(cx, cy);
+      ctx.scale(pop, pop);
+      this.drawFittedOutlinedText(
+        `✓ ${t.title.replace(/^🎯\s*/, '')}`,
+        -46,
+        8,
+        pw - 150,
+        '#d8ffe0',
+        21,
+        'center'
+      );
+      this.drawGoldCoin(pw * 0.5 - 102, 0, 14);
+      this.drawOutlinedText(`+${t.reward}`, pw * 0.5 - 82, 8, '#ffe875', 24, 'left');
+      ctx.restore();
+    }
+  }
+
+  private drawFtueCaptionPill(text: string, cx: number, cy: number, strokeColor = '#ffe55c'): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.font = '900 22px Nunito, sans-serif';
+    const textW = Math.min(540, Math.ceil(ctx.measureText(text).width));
+    const pw = Math.max(240, textW + 44);
+    const ph = 48;
+    const clampedX = Math.max(16 + pw * 0.5, Math.min(GAME_WIDTH - 16 - pw * 0.5, cx));
+    const clampedY = Math.max(120 + ph * 0.5, Math.min(GAME_HEIGHT - 190 - ph * 0.5, cy));
+    const rx = clampedX - pw * 0.5;
+    const ry = clampedY - ph * 0.5;
+
+    ctx.fillStyle = 'rgba(18, 14, 12, 0.92)';
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 3;
+    ctx.shadowColor = 'rgba(255, 229, 92, 0.45)';
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, pw, ph, 24);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    this.drawFittedOutlinedText(text, clampedX, clampedY + 8, pw - 28, '#fff7c2', 21, 'center');
+  }
+
+  private drawDiegeticArcGuide(fromPos: Vec2, toPos: Vec2, accentColor: string): void {
+    const ctx = this.ctx;
+    const midX = (fromPos.x + toPos.x) * 0.5;
+    const dist = Math.hypot(toPos.x - fromPos.x, toPos.y - fromPos.y);
+    const lift = Math.min(130, Math.max(60, dist * 0.34));
+    const ctrlX = midX;
+    const ctrlY = Math.min(fromPos.y, toPos.y) - lift;
+
+    const cycle = this.totalTime % 1.65;
+    const u = Math.min(1, cycle / 1.05);
+    const ease = u * u * (3 - 2 * u);
+    const omt = 1 - ease;
+    const hx = omt * omt * fromPos.x + 2 * omt * ease * ctrlX + ease * ease * toPos.x;
+    const hy = omt * omt * fromPos.y + 2 * omt * ease * ctrlY + ease * ease * toPos.y;
+    const alpha = cycle > 1.3 ? (1.65 - cycle) / 0.35 : Math.min(1, cycle / 0.2);
+
+    ctx.save();
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([14, 12]);
+    ctx.lineDashOffset = -this.totalTime * 54;
+    ctx.globalAlpha = 0.85;
+    ctx.shadowColor = accentColor;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.moveTo(fromPos.x, fromPos.y - 24);
+    ctx.quadraticCurveTo(ctrlX, ctrlY - 24, toPos.x, toPos.y - 24);
+    ctx.stroke();
+    ctx.restore();
+
+    const pulse = 0.6 + 0.4 * Math.sin(this.totalTime * 6.5);
+    ctx.save();
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 4;
+    ctx.globalAlpha = 0.45 + pulse * 0.45;
+    ctx.beginPath();
+    ctx.ellipse(toPos.x, toPos.y - 12, 54 + pulse * 10, 26 + pulse * 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    this.drawSprite(this.assets.uiPointerHand, hx + 24, hy + 18, 108, 108, 0.3, 0.2);
+    ctx.restore();
+  }
+
+  private renderFtueGuide(): void {
+    if (
+      this.status !== 'playing' ||
+      this.dragonBookOpen ||
+      this.modeModalOpen ||
+      this.ftueStep === 'done'
+    ) {
+      return;
+    }
+
+    const summonGuide = (caption: string): void => {
+      const sb = this.summonBtnRect;
+      const cx = sb.x + sb.w * 0.5;
+      const bob = Math.sin(this.totalTime * 6) * 10;
+      const pulse = 0.5 + 0.5 * Math.sin(this.totalTime * 6);
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.strokeStyle = '#fff3a6';
+      ctx.lineWidth = 4 + pulse * 3;
+      ctx.shadowColor = `rgba(255, 229, 92, ${0.5 + pulse * 0.4})`;
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.roundRect(sb.x - 4, sb.y - 4, sb.w + 8, sb.h + 2, 32);
+      ctx.stroke();
+      ctx.restore();
+
+      this.drawFtueCaptionPill(caption, cx, sb.y - 54, '#ffe55c');
+      this.drawSprite(
+        this.assets.uiPointerHand,
+        sb.x + sb.w * 0.72,
+        sb.y + sb.h * 0.66 + bob,
+        104,
+        104,
+        0.3,
+        0.2
+      );
+    };
+
+    if (this.ftueStep === 'summon') {
+      if (this.findHintMergePair() !== null) {
+        this.ftueStep = 'merge';
+      } else if (this.guardians.length + this.activeMergeAnimations.length < 2) {
+        summonGuide('Призови помощника!');
+        return;
+      } else if (this.guardians.some((g) => g.state === 'egg' || g.state === 'hatching')) {
+        return;
+      } else {
+        summonGuide('Призови пару для слияния!');
+        return;
+      }
+    }
+
+    if (this.ftueStep === 'merge') {
+      const hint = this.findHintMergePair();
+      if (hint) {
+        const fromPos = this.getSlotPos(hint.fromSlot);
+        const toPos = this.getSlotPos(hint.toSlot);
+        this.drawDiegeticArcGuide(fromPos, toPos, '#ffe55c');
+        const capX = (fromPos.x + toPos.x) * 0.5;
+        const capY = Math.min(fromPos.y, toPos.y) - 148;
+        this.drawFtueCaptionPill('Объедини 1+1 → Сильнее ×2!', capX, capY, '#73ff9d');
+        return;
+      }
+      if (
+        this.activeMergeAnimations.length > 0 ||
+        this.guardians.some((g) => g.state === 'egg' || g.state === 'hatching')
+      ) {
+        return;
+      }
+      summonGuide('Призови пару для слияния!');
+      return;
+    }
+
+    if (this.ftueStep === 'position') {
+      if (
+        this.activeMergeAnimations.length > 0 ||
+        this.guardians.some((g) => g.state === 'egg' || g.state === 'hatching')
+      ) {
+        return;
+      }
+      const hasAnyMeadowGuardian = this.guardians.some((g) => g.slotIndex >= COMBAT_SLOT_COUNT);
+      const meadowDragon = this.guardians.find(
+        (g) => g.state === 'active' && g.slotIndex >= COMBAT_SLOT_COUNT
+      );
+      const bestSlot = this.findBestFreeCombatSlot();
+      if (meadowDragon && bestSlot !== -1) {
+        const fromPos = this.getSlotPos(meadowDragon.slotIndex);
+        const toPos = this.getSlotPos(bestSlot);
+        this.drawDiegeticArcGuide(fromPos, toPos, '#73ff9d');
+        const capX = (fromPos.x + toPos.x) * 0.5;
+        const capY = Math.min(fromPos.y, toPos.y) - 148;
+        this.drawFtueCaptionPill('Перетащи на дорогу (или 2× тап)!', capX, capY, '#73ff9d');
+      } else if (!hasAnyMeadowGuardian || bestSlot === -1) {
+        this.completeFtue();
+      }
+    }
+  }
+
   private renderIdleHint(): void {
-    if (this.status !== 'playing' || this.dragonBookOpen || this.modeModalOpen || this.idleTimer < 6.0) return;
+    if (
+      this.status !== 'playing' ||
+      this.dragonBookOpen ||
+      this.modeModalOpen ||
+      this.ftueStep !== 'done' ||
+      this.idleTimer < 6.0
+    ) {
+      return;
+    }
     const hint = this.findHintMergePair();
     if (!hint) return;
     const start = this.getSlotPos(hint.fromSlot);
@@ -8640,11 +9366,31 @@ export class Game {
     this.drawOutlinedText(
       `Старт: ${startHp} HP · Макс. цена призыва: ${maxCap}🪙 · Зеркало: ${this.getBlessedSummonInterval()} призывов`,
       GAME_WIDTH * 0.5,
-      1694,
+      this.modeModalOpenedMidRun ? 1684 : 1694,
       '#e8d5b5',
       20,
       'center'
     );
+
+    if (this.modeModalOpenedMidRun) {
+      const cb = this.modeContinueBtnRect;
+      ctx.fillStyle = 'rgba(42, 34, 28, 0.96)';
+      ctx.strokeStyle = '#c8a363';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(cb.x, cb.y, cb.w, cb.h, 20);
+      ctx.fill();
+      ctx.stroke();
+      this.drawFittedOutlinedText(
+        '✕ Продолжить текущий бой',
+        cb.x + cb.w * 0.5,
+        cb.y + cb.h * 0.5 + 8,
+        cb.w - 36,
+        '#f7e6c4',
+        24,
+        'center'
+      );
+    }
 
     ctx.restore();
   }
