@@ -69,6 +69,12 @@ import {
   resolveT2IdleFrame,
 } from './DragonIdleAnim';
 import {
+  createSeededRng,
+  DailyChallengeConfig,
+  getDailyChallengeConfig,
+  getWaveEntries,
+} from './EndlessAndDaily';
+import {
   DragonT2Id,
   ELEMENT_NAMES_RU,
   ELEMENT_ORDER,
@@ -268,10 +274,15 @@ export class Game {
   private modeModalOpen = true;
   private modeModalOpenedMidRun = false;
   private modeBeforeModal: GameMode = 'casual';
+  private dailyBeforeModal = false;
   private mutatorsBeforeModal = new Set<MutatorId>();
   private baseHpBeforeModal = CASUAL_MODE_BASE_HP;
   private baseMaxHpBeforeModal = CASUAL_MODE_BASE_HP;
   private activeMutators = new Set<MutatorId>();
+  private isEndless = false;
+  private isDailyChallenge = false;
+  private dailyConfig: DailyChallengeConfig = getDailyChallengeConfig();
+  private runRng: () => number = () => Math.random();
   private runRecorded = false;
   private timeScale: TimeScale = 1;
   private ftueStep: FtueStep = Storage.ftueCompleted ? 'done' : 'summon';
@@ -428,22 +439,24 @@ export class Game {
   private modalSfxBtnRect: Rect = { x: 340, y: 1372, w: 400, h: 84 };
   private pauseChangeModeBtnRect: Rect = { x: 340, y: 1472, w: 400, h: 86 };
 
-  private endShareBtnRect: Rect = { x: 196, y: 1268, w: 688, h: 92 };
-  private endReplayBtnRect: Rect = { x: 196, y: 1380, w: 334, h: 86 };
-  private endModeBtnRect: Rect = { x: 550, y: 1380, w: 334, h: 86 };
+  private endEndlessBtnRect: Rect = { x: 196, y: 1222, w: 688, h: 84 };
+  private endShareBtnRect: Rect = { x: 196, y: 1322, w: 688, h: 82 };
+  private endReplayBtnRect: Rect = { x: 196, y: 1420, w: 334, h: 80 };
+  private endModeBtnRect: Rect = { x: 550, y: 1420, w: 334, h: 80 };
   private isGeneratingShareCard = false;
   private shareToastText = '';
   private shareToastTimer = 0;
 
-  private modeCasualCardRect: Rect = { x: 104, y: 278, w: 872, h: 256 };
-  private modeHardCardRect: Rect = { x: 104, y: 558, w: 872, h: 318 };
+  private modeCasualCardRect: Rect = { x: 104, y: 248, w: 872, h: 210 };
+  private modeHardCardRect: Rect = { x: 104, y: 472, w: 872, h: 256 };
+  private modeDailyCardRect: Rect = { x: 104, y: 742, w: 872, h: 174 };
   private modeMutatorRects: Record<MutatorId, Rect> = {
-    fragile_gate: { x: 104, y: 992, w: 872, h: 148 },
-    mana_inflation: { x: 104, y: 1158, w: 872, h: 148 },
-    twin_eclipse: { x: 104, y: 1324, w: 872, h: 148 },
+    fragile_gate: { x: 104, y: 1020, w: 872, h: 136 },
+    mana_inflation: { x: 104, y: 1170, w: 872, h: 136 },
+    twin_eclipse: { x: 104, y: 1320, w: 872, h: 136 },
   };
-  private modeStartBtnRect: Rect = { x: 240, y: 1528, w: 600, h: 114 };
-  private modeContinueBtnRect: Rect = { x: 290, y: 1712, w: 500, h: 62 };
+  private modeStartBtnRect: Rect = { x: 240, y: 1492, w: 600, h: 108 };
+  private modeContinueBtnRect: Rect = { x: 290, y: 1680, w: 500, h: 62 };
 
   private bookCloseBtnRect: Rect = { x: 944, y: 104, w: 78, h: 78 };
   private bookTabTitansRect: Rect = { x: 64, y: 208, w: 462, h: 58 };
@@ -681,6 +694,7 @@ export class Game {
   }
 
   private computeModeBaseHp(): number {
+    if (this.isDailyChallenge) return this.dailyConfig.baseHp;
     if (this.mode === 'hard') {
       return this.activeMutators.has('fragile_gate') ? FRAGILE_GATE_BASE_HP : HARD_MODE_BASE_HP;
     }
@@ -693,8 +707,17 @@ export class Game {
     this.modeModalOpenedMidRun = false;
     this.runRecorded = false;
     this.lastRunResult = null;
-    if (this.mode === 'casual') {
-      this.activeMutators.clear();
+    this.isEndless = false;
+    this.dailyConfig = getDailyChallengeConfig();
+    if (this.isDailyChallenge) {
+      this.mode = 'hard';
+      this.activeMutators = new Set([this.dailyConfig.dailyMutator]);
+      this.runRng = createSeededRng(this.dailyConfig.seed);
+    } else {
+      this.runRng = () => Math.random();
+      if (this.mode === 'casual') {
+        this.activeMutators.clear();
+      }
     }
     this.timeScale = 1;
     this.ftueStep = Storage.ftueCompleted ? 'done' : 'summon';
@@ -774,13 +797,19 @@ export class Game {
     this.draggingGuardian = null;
     this.dragonBookOpen = false;
 
-    // Seed 1 starter Fire hatchling on Slot 4 (S-bend combat pedestal) so the player sees immediate combat
-    this.guardians.push(this.createGuardian('fire', 4, 1, 'active', undefined, BASE_SUMMON_COST));
+    // Seed 1 starter hatchling on Slot 4 (S-bend combat pedestal) so the player sees immediate combat
+    const starterEl: ElementType = this.isDailyChallenge ? this.dailyConfig.starterElement : 'fire';
+    this.guardians.push(this.createGuardian(starterEl, 4, 1, 'active', undefined, BASE_SUMMON_COST));
 
     audioEngine.switchMusic('amb_arena_loop', 0.8);
     if (!openModeModal) {
-      const waveLabel = this.mode === 'hard' ? `🔥 HARD · ВОЛНА 1/${WAVES.length}` : `ВОЛНА 1/${WAVES.length}`;
-      this.addFloatingText(waveLabel, GAME_WIDTH * 0.5, 220, this.mode === 'hard' ? '#ff9866' : '#ffe885', 44);
+      const waveLabel = this.isDailyChallenge
+        ? `📅 ЗАБЕГ ДНЯ · ${this.dailyConfig.titleRu}`
+        : this.mode === 'hard'
+          ? `🔥 HARD · ВОЛНА 1/${WAVES.length}`
+          : `ВОЛНА 1/${WAVES.length}`;
+      const labelColor = this.isDailyChallenge ? '#9be7ff' : this.mode === 'hard' ? '#ff9866' : '#ffe885';
+      this.addFloatingText(waveLabel, GAME_WIDTH * 0.5, 220, labelColor, this.isDailyChallenge ? 34 : 44);
     }
   }
 
@@ -894,7 +923,7 @@ export class Game {
     hpLeft: number;
     mutatorMult: number;
   } {
-    const wavesCleared = victory ? WAVES.length : Math.max(0, this.waveIndex);
+    const wavesCleared = victory ? WAVES.length : this.isEndless ? Math.max(WAVES.length, this.waveIndex) : Math.max(0, this.waveIndex);
     const hpLeft = Math.max(0, this.baseHp);
     const mutatorMult = this.getMutatorScoreMultiplier();
     const score = Math.round(
@@ -903,15 +932,60 @@ export class Game {
     );
     const hpQualifies = this.activeMutators.has('fragile_gate') ? hpLeft >= 1 : hpLeft >= 14;
     const dodgeQualifies = this.bossSlamsTotal === 0 || this.bossDodges / this.bossSlamsTotal >= 0.75;
-    const qualifiesS = victory && wavesCleared >= 18 && hpQualifies && this.totalInterestEarned >= 300 && dodgeQualifies;
+    const qualifiesS = (victory || this.isEndless) && wavesCleared >= 18 && hpQualifies && this.totalInterestEarned >= 300 && dodgeQualifies;
     const rank: HardRank = qualifiesS ? 'S' : victory || wavesCleared >= 14 ? 'A' : wavesCleared >= 9 ? 'B' : 'C';
     return { score, rank, wavesCleared, hpLeft, mutatorMult };
+  }
+
+  public enterEndlessMode(): void {
+    this.isEndless = true;
+    this.runRecorded = false;
+    this.status = 'playing';
+    this.waveIndex = WAVES.length;
+    this.waveGroupIndex = 0;
+    this.waveSpawnedInGroup = 0;
+    this.waveSpawnTimer = 1.5;
+    this.waitingNextWave = false;
+    this.betweenWaveTimer = 0;
+    this.selectedId = null;
+
+    this.awardGold(120, GAME_WIDTH * 0.5, 420, true);
+    Storage.recordEndlessWave(this.mode, this.waveIndex + 1);
+    audioEngine.switchMusic('amb_arena_loop', 0.9);
+    audioEngine.playAltarAscendSynth(3, GAME_WIDTH * 0.5);
+    this.triggerCameraZoomPunch(1.035, GAME_WIDTH * 0.5, 960);
+    this.addFloatingText(
+      `♾️ БЕСКОНЕЧНЫЙ РЕЖИМ · ВОЛНА ${this.waveIndex + 1}!`,
+      GAME_WIDTH * 0.5,
+      260,
+      '#e2a3ff',
+      38
+    );
+    this.addFloatingText('+120🪙 Бонус за вход', GAME_WIDTH * 0.5, 320, '#ffe55c', 26);
   }
 
   private finalizeRun(victory: boolean): void {
     if (this.runRecorded) return;
     this.runRecorded = true;
     this.status = victory ? 'victory' : 'defeat';
+
+    if (this.isEndless && !victory) {
+      const endlessWave = this.waveIndex + 1;
+      Storage.recordEndlessWave(this.mode, endlessWave);
+      if (this.mode === 'hard') {
+        const hardRes = this.computeHardScoreAndRank(false);
+        this.lastRunResult = hardRes;
+        if (this.isDailyChallenge) {
+          Storage.recordDailyResult(this.dailyConfig.dateKey, endlessWave, hardRes.score);
+        }
+      } else {
+        this.lastRunResult = null;
+      }
+      audioEngine.switchMusic('amb_arena_waterfall', 1.0);
+      audioEngine.playSfx('sfx_boss_horn', { x: GAME_WIDTH * 0.5, playbackRate: 0.72, volume: 0.95 });
+      return;
+    }
+
     const waveReached = Math.min(WAVES.length, victory ? WAVES.length : this.waveIndex + 1);
 
     if (this.mode === 'hard') {
@@ -924,6 +998,9 @@ export class Game {
         score: hardRes.score,
         rank: hardRes.rank,
       });
+      if (this.isDailyChallenge) {
+        Storage.recordDailyResult(this.dailyConfig.dateKey, waveReached, hardRes.score);
+      }
     } else {
       this.lastRunResult = null;
       Storage.recordRunResult({
@@ -1073,7 +1150,7 @@ export class Game {
     // 10-Card Pair Bag: 2 copies of each of the 5 elements shuffled via Fisher-Yates
     this.elementBag = [...ELEMENTS, ...ELEMENTS];
     for (let i = this.elementBag.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(this.runRng() * (i + 1));
       [this.elementBag[i], this.elementBag[j]] = [this.elementBag[j], this.elementBag[i]];
     }
   }
@@ -1111,8 +1188,8 @@ export class Game {
 
   private rollNormalSummonRank(): SoloRank {
     if (this.altarLevel === 1) return 1;
-    if (this.altarLevel === 2) return Math.random() < 0.82 ? 2 : 3;
-    return Math.random() < 0.85 ? 3 : 4;
+    if (this.altarLevel === 2) return this.runRng() < 0.82 ? 2 : 3;
+    return this.runRng() < 0.85 ? 3 : 4;
   }
 
   /**
@@ -1590,19 +1667,26 @@ export class Game {
     }
 
     this.waveIndex++;
-    if (this.waveIndex >= WAVES.length) {
+    if (!this.isEndless && this.waveIndex >= WAVES.length) {
       this.finalizeRun(true);
       return;
     }
-    Storage.recordWaveProgress(this.mode, this.waveIndex + 1);
+    if (this.isEndless) {
+      Storage.recordEndlessWave(this.mode, this.waveIndex + 1);
+    } else {
+      Storage.recordWaveProgress(this.mode, this.waveIndex + 1);
+    }
     this.waveGroupIndex = 0;
     this.waveSpawnedInGroup = 0;
     this.waveSpawnTimer = isEarlyCall ? 0.2 : 1.0;
-    this.addFloatingText(`ВОЛНА ${this.waveIndex + 1}/${WAVES.length}`, GAME_WIDTH * 0.5, 220, '#ffe885', 46);
+    const waveBanner = this.isEndless
+      ? `♾️ ВОЛНА ${this.waveIndex + 1}`
+      : `ВОЛНА ${this.waveIndex + 1}/${WAVES.length}`;
+    this.addFloatingText(waveBanner, GAME_WIDTH * 0.5, 220, this.isEndless ? '#e2a3ff' : '#ffe885', 46);
   }
 
   private updateWaves(dt: number): void {
-    if (this.waveIndex >= WAVES.length) return;
+    if (!this.isEndless && this.waveIndex >= WAVES.length) return;
 
     if (this.waitingNextWave) {
       if (this.enemies.length === 0) {
@@ -1614,11 +1698,11 @@ export class Game {
       return;
     }
 
-    const wave = WAVES[this.waveIndex];
+    const wave = getWaveEntries(this.waveIndex);
     const group = wave[this.waveGroupIndex];
     if (!group) {
       this.waitingNextWave = true;
-      this.betweenWaveTimer = this.waveIndex < WAVES.length - 1 ? 4.5 : 1.2;
+      this.betweenWaveTimer = this.isEndless || this.waveIndex < WAVES.length - 1 ? 4.5 : 1.2;
       return;
     }
 
@@ -2190,7 +2274,7 @@ export class Game {
   }
 
   private getMicroQuestPillRect(): Rect {
-    if (this.waitingNextWave && this.waveIndex < WAVES.length - 1) {
+    if (this.waitingNextWave && (this.isEndless || this.waveIndex < WAVES.length - 1)) {
       return { x: 18, y: 252, w: 422, h: 56 };
     }
     return { x: 18, y: 168, w: 396, h: 60 };
@@ -4970,6 +5054,7 @@ export class Game {
 
       if (this.modeModalOpen) {
         if (this.hitRect(p, this.modeCasualCardRect)) {
+          this.isDailyChallenge = false;
           this.mode = 'casual';
           this.activeMutators.clear();
           if (!this.modeModalOpenedMidRun) {
@@ -4980,6 +5065,7 @@ export class Game {
           return;
         }
         if (this.hitRect(p, this.modeHardCardRect)) {
+          this.isDailyChallenge = false;
           this.mode = 'hard';
           if (!this.modeModalOpenedMidRun) {
             this.baseMaxHp = this.computeModeBaseHp();
@@ -4988,9 +5074,21 @@ export class Game {
           audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 0.92 });
           return;
         }
+        if (this.hitRect(p, this.modeDailyCardRect)) {
+          this.isDailyChallenge = true;
+          this.mode = 'hard';
+          this.dailyConfig = getDailyChallengeConfig();
+          this.activeMutators = new Set([this.dailyConfig.dailyMutator]);
+          if (!this.modeModalOpenedMidRun) {
+            this.baseMaxHp = this.computeModeBaseHp();
+            this.baseHp = this.baseMaxHp;
+          }
+          audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 1.18 });
+          return;
+        }
         for (const mutId of ['fragile_gate', 'mana_inflation', 'twin_eclipse'] as const) {
           if (this.hitRect(p, this.modeMutatorRects[mutId])) {
-            if (!Storage.unlockedMutators || this.mode !== 'hard') {
+            if (!Storage.unlockedMutators || this.mode !== 'hard' || this.isDailyChallenge) {
               audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 0.68 });
               return;
             }
@@ -5014,6 +5112,7 @@ export class Game {
         }
         if (this.modeModalOpenedMidRun && this.hitRect(p, this.modeContinueBtnRect)) {
           this.mode = this.modeBeforeModal;
+          this.isDailyChallenge = this.dailyBeforeModal;
           this.activeMutators = new Set(this.mutatorsBeforeModal);
           this.baseMaxHp = this.baseMaxHpBeforeModal;
           this.baseHp = this.baseHpBeforeModal;
@@ -5054,7 +5153,9 @@ export class Game {
       }
 
       if (this.status === 'victory' || this.status === 'defeat') {
-        if (this.hitRect(p, this.endShareBtnRect)) {
+        if (this.status === 'victory' && this.hitRect(p, this.endEndlessBtnRect)) {
+          this.enterEndlessMode();
+        } else if (this.hitRect(p, this.endShareBtnRect)) {
           void this.handleShareClick();
         } else if (this.hitRect(p, this.endReplayBtnRect)) {
           audioEngine.playSfx('sfx_tile_swap', { x: p.x });
@@ -5094,6 +5195,7 @@ export class Game {
         audioEngine.playUiPopSynth(1.05);
         this.selectedId = null;
         this.modeBeforeModal = this.mode;
+        this.dailyBeforeModal = this.isDailyChallenge;
         this.mutatorsBeforeModal = new Set(this.activeMutators);
         this.baseHpBeforeModal = this.baseHp;
         this.baseMaxHpBeforeModal = this.baseMaxHp;
@@ -5146,7 +5248,7 @@ export class Game {
       if (
         this.waitingNextWave &&
         this.enemies.length === 0 &&
-        this.waveIndex < WAVES.length - 1 &&
+        (this.isEndless || this.waveIndex < WAVES.length - 1) &&
         this.hitRect(p, this.waveTelegraphRect)
       ) {
         this.completeCurrentWaveAndStartNext(true);
@@ -6413,8 +6515,7 @@ export class Game {
     }
     const titanSpec = this.getGuardianTitanSpec(g);
     const profile = getRankIdleProfile(g.rank, Boolean(titanSpec?.isPrimordialAbsolute));
-    const hasBlinkFrame5 =
-      g.rank === 7 && (titanSpec?.id === 'fire_water' || titanSpec?.id === 'light_dark');
+    const hasBlinkFrame5 = g.rank === 7 && Boolean(titanSpec?.isHybrid);
     return resolveT2IdleFrame(
       g.idlePhase,
       g.idleOffset,
@@ -7550,7 +7651,10 @@ export class Game {
 
     // Wave Skull
     this.drawSprite(this.assets.iconSkull, 225, 61, 44, 44);
-    this.drawOutlinedText(`${Math.min(this.waveIndex + 1, WAVES.length)}/${WAVES.length}`, 256, 70, '#ffd98e', 27, 'left');
+    const waveHudText = this.isEndless
+      ? `В${this.waveIndex + 1} ∞`
+      : `${Math.min(this.waveIndex + 1, WAVES.length)}/${WAVES.length}`;
+    this.drawOutlinedText(waveHudText, 256, 70, this.isEndless ? '#e2a3ff' : '#ffd98e', 27, 'left');
 
     // Glossy Gold Coin Counter
     ctx.save();
@@ -7626,11 +7730,22 @@ export class Game {
 
     // Compact clickable Mode Pill below top bar (1:1 with this.modeBadgeRect, never overlaps Boss HP bar at x=270..810)
     const mbadge = this.modeBadgeRect;
+    const isDaily = this.isDailyChallenge;
     const isHard = this.mode === 'hard';
     const mutCount = isHard ? this.activeMutators.size : 0;
-    const modeTag = isHard ? (mutCount > 0 ? `🔥 HARD +${mutCount}⚡ ▾` : '🔥 HARD ▾') : '🌟 ХРОНИКИ ▾';
-    ctx.fillStyle = isHard ? 'rgba(54, 18, 16, 0.90)' : 'rgba(22, 36, 26, 0.88)';
-    ctx.strokeStyle = isHard ? '#ff6a3d' : '#73ff9d';
+    const modeTag = isDaily
+      ? '📅 ЗАБЕГ ДНЯ ▾'
+      : isHard
+        ? mutCount > 0
+          ? `🔥 HARD +${mutCount}⚡ ▾`
+          : '🔥 HARD ▾'
+        : '🌟 ХРОНИКИ ▾';
+    ctx.fillStyle = isDaily
+      ? 'rgba(24, 24, 58, 0.90)'
+      : isHard
+        ? 'rgba(54, 18, 16, 0.90)'
+        : 'rgba(22, 36, 26, 0.88)';
+    ctx.strokeStyle = isDaily ? '#7ec8ff' : isHard ? '#ff6a3d' : '#73ff9d';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.roundRect(mbadge.x, mbadge.y, mbadge.w, mbadge.h, 13);
@@ -7641,7 +7756,7 @@ export class Game {
       mbadge.x + mbadge.w * 0.5,
       mbadge.y + mbadge.h * 0.5 + 7,
       mbadge.w - 18,
-      isHard ? '#ffd2a6' : '#c6ffd6',
+      isDaily ? '#d4f0ff' : isHard ? '#ffd2a6' : '#c6ffd6',
       18,
       'center'
     );
@@ -7685,10 +7800,10 @@ export class Game {
     });
 
     // Wave Telegraph Pill (clickable between waves to call next wave early for +15 gold)
-    if (this.waitingNextWave && this.waveIndex < WAVES.length - 1) {
+    if (this.waitingNextWave && (this.isEndless || this.waveIndex < WAVES.length - 1)) {
       const wp = this.waveTelegraphRect;
       const nextWaveNum = this.waveIndex + 2;
-      const nextWave = WAVES[this.waveIndex + 1];
+      const nextWave = getWaveEntries(this.waveIndex + 1);
       const hasMagmaBoss = nextWave.some((g) => g.kind === 'magma_golem');
       const hasStoneBoss = nextWave.some((g) => g.kind === 'stone_golem');
       const bossTag = hasMagmaBoss ? '🔥 БОСС · ' : hasStoneBoss ? '👑 БОСС · ' : '';
@@ -8613,7 +8728,7 @@ export class Game {
   private renderWelcomeAndQuestToasts(): void {
     if (this.status !== 'playing' || this.dragonBookOpen || this.modeModalOpen) return;
     const ctx = this.ctx;
-    const isBetweenWaves = this.waitingNextWave && this.waveIndex < WAVES.length - 1;
+    const isBetweenWaves = this.waitingNextWave && (this.isEndless || this.waveIndex < WAVES.length - 1);
 
     let welcomeBottomY = 0;
     if (this.welcomeToastTimer > 0) {
@@ -9421,19 +9536,19 @@ export class Game {
     ctx.fill();
     ctx.stroke();
 
-    this.drawOutlinedText('ELEMENTAL GUARDIANS', GAME_WIDTH * 0.5, 196, '#ffe599', 44, 'center');
+    this.drawOutlinedText('ELEMENTAL GUARDIANS', GAME_WIDTH * 0.5, 194, '#ffe599', 44, 'center');
     this.drawOutlinedText(
-      'Выберите режим сражения · 18 волн · 2-Merge',
+      'Выберите режим сражения · 18 волн + ∞ · Забег дня',
       GAME_WIDTH * 0.5,
-      238,
+      232,
       '#d8c29d',
-      21,
+      20,
       'center'
     );
 
     // 1. Casual Card
     const cc = this.modeCasualCardRect;
-    const casualSelected = this.mode === 'casual';
+    const casualSelected = this.mode === 'casual' && !this.isDailyChallenge;
     ctx.fillStyle = casualSelected ? '#1f3224' : '#1b1410';
     ctx.strokeStyle = casualSelected ? '#73ff9d' : '#6a563c';
     ctx.lineWidth = casualSelected ? 5 : 2.5;
@@ -9442,38 +9557,40 @@ export class Game {
     ctx.fill();
     ctx.stroke();
 
-    this.drawOutlinedText('🌟 Хроники Долины (Casual)', cc.x + 28, cc.y + 54, '#a6ffbe', 30, 'left');
+    this.drawOutlinedText('🌟 Хроники Долины (Casual)', cc.x + 28, cc.y + 44, '#a6ffbe', 28, 'left');
     if (casualSelected) {
-      this.drawOutlinedText('✓ ВЫБРАН', cc.x + cc.w - 28, cc.y + 52, '#ffe55c', 22, 'right');
+      this.drawOutlinedText('✓ ВЫБРАН', cc.x + cc.w - 28, cc.y + 44, '#ffe55c', 21, 'right');
     }
     this.drawOutlinedText(
       '❤️ 20 HP замка · Классический баланс и темп врагов',
       cc.x + 28,
-      cc.y + 104,
+      cc.y + 88,
       '#f2e4cc',
-      21,
-      'left'
-    );
-    this.drawOutlinedText(
-      '✨ Зеркальный призыв: каждые 5 · Макс. цена: 55🪙 · Возврат: 65%',
-      cc.x + 28,
-      cc.y + 146,
-      '#e8d5b5',
       20,
       'left'
     );
     this.drawOutlinedText(
-      `Рекорд: Волна ${Storage.bestWaveCasual}/${WAVES.length} · Побед: ${Storage.victoriesCasual}`,
+      '✨ Зеркало: каждые 5 · Макс. цена: 55🪙 · Возврат: 65%',
       cc.x + 28,
-      cc.y + 206,
+      cc.y + 128,
+      '#e8d5b5',
+      19,
+      'left'
+    );
+    const casEndlessSuffix =
+      Storage.bestEndlessWaveCasual > WAVES.length ? ` · ∞: В${Storage.bestEndlessWaveCasual}` : '';
+    this.drawOutlinedText(
+      `Рекорд: В${Storage.bestWaveCasual}/${WAVES.length} · Побед: ${Storage.victoriesCasual}${casEndlessSuffix}`,
+      cc.x + 28,
+      cc.y + 178,
       '#ffd98e',
-      21,
+      20,
       'left'
     );
 
     // 2. Hard Card
     const hc = this.modeHardCardRect;
-    const hardSelected = this.mode === 'hard';
+    const hardSelected = this.mode === 'hard' && !this.isDailyChallenge;
     ctx.fillStyle = hardSelected ? '#361c18' : '#1b1410';
     ctx.strokeStyle = hardSelected ? '#ff6a3d' : '#6a563c';
     ctx.lineWidth = hardSelected ? 5 : 2.5;
@@ -9482,72 +9599,147 @@ export class Game {
     ctx.fill();
     ctx.stroke();
 
-    this.drawOutlinedText('🔥 Испытание Архимага (Hard)', hc.x + 28, hc.y + 54, '#ff9a73', 30, 'left');
+    this.drawOutlinedText('🔥 Испытание Архимага (Hard)', hc.x + 28, hc.y + 44, '#ff9a73', 28, 'left');
     if (hardSelected) {
-      this.drawOutlinedText('✓ ВЫБРАН', hc.x + hc.w - 28, hc.y + 52, '#ffe55c', 22, 'right');
+      this.drawOutlinedText('✓ ВЫБРАН', hc.x + hc.w - 28, hc.y + 44, '#ffe55c', 21, 'right');
     }
     this.drawOutlinedText(
       '❤️ 15 HP · Враги: 1.38× HP, 1.12× скорость · Щиты В7+ · Командиры',
       hc.x + 28,
-      hc.y + 104,
+      hc.y + 86,
       '#f2e4cc',
-      20,
+      19,
       'left'
     );
     this.drawOutlinedText(
-      '⚠️ Удар босса по топ-DPS посту: 1.5с телеграф, 4с стан, трещина -30% AS',
+      '⚠️ Удар босса по топ-DPS: 1.5с телеграф, 4с стан, трещина -30% AS',
       hc.x + 28,
-      hc.y + 146,
+      hc.y + 124,
       '#ffd2a6',
-      19,
+      18.5,
       'left'
     );
     this.drawOutlinedText(
       '✨ Зеркало: каждые 6 · Макс. цена: 65🪙 · Возврат: 60% · Счёт S/A/B/C',
       hc.x + 28,
-      hc.y + 188,
+      hc.y + 162,
       '#e8d5b5',
-      20,
+      19,
       'left'
     );
     const bestRankLabel = Storage.bestHardRank === 'none' ? '—' : Storage.bestHardRank;
+    const hardEndlessSuffix =
+      Storage.bestEndlessWaveHard > WAVES.length ? ` · ∞: В${Storage.bestEndlessWaveHard}` : '';
     this.drawOutlinedText(
-      `Рекорд: В${Storage.bestWaveHard}/${WAVES.length} · Побед: ${Storage.victoriesHard} · Счёт: ${Storage.bestHardScore} (Ранг ${bestRankLabel})`,
+      `Рекорд: В${Storage.bestWaveHard}/${WAVES.length} · Побед: ${Storage.victoriesHard} · Счёт: ${Storage.bestHardScore} (${bestRankLabel})${hardEndlessSuffix}`,
       hc.x + 28,
-      hc.y + 252,
+      hc.y + 216,
       '#ffd98e',
+      18.5,
+      'left'
+    );
+
+    // 2.5 Daily Challenge Card
+    const dc = this.modeDailyCardRect;
+    const dailySelected = this.isDailyChallenge;
+    const dailyCfg = this.dailyConfig;
+    const mutLabelMap: Record<MutatorId, string> = {
+      fragile_gate: '💀 Хрупкие врата (5 HP)',
+      mana_inflation: '📈 Инфляция маны',
+      twin_eclipse: '🌑 Двойное затмение',
+    };
+    ctx.fillStyle = dailySelected ? '#1a2042' : '#161420';
+    ctx.strokeStyle = dailySelected ? '#7ec8ff' : '#58628a';
+    ctx.lineWidth = dailySelected ? 5 : 2.5;
+    ctx.beginPath();
+    ctx.roundRect(dc.x, dc.y, dc.w, dc.h, 20);
+    ctx.fill();
+    ctx.stroke();
+
+    this.drawOutlinedText(
+      `📅 Забег дня (${dailyCfg.dateKey})`,
+      dc.x + 28,
+      dc.y + 44,
+      '#a8ddff',
+      27,
+      'left'
+    );
+    this.drawOutlinedText(
+      dailySelected ? '✓ ВЫБРАН' : `СИД #${(dailyCfg.seed % 10000).toString().padStart(4, '0')}`,
+      dc.x + dc.w - 28,
+      dc.y + 44,
+      dailySelected ? '#ffe55c' : '#8cb6e8',
       20,
+      'right'
+    );
+    this.drawFittedOutlinedText(
+      `«${dailyCfg.titleRu}» · Старт: ${ELEMENT_NAMES_RU[dailyCfg.starterElement]} · HP: ${dailyCfg.baseHp}`,
+      dc.x + 28,
+      dc.y + 86,
+      dc.w - 56,
+      '#f0f4ff',
+      20,
+      'left'
+    );
+    this.drawFittedOutlinedText(
+      `Мутатор дня: ${mutLabelMap[dailyCfg.dailyMutator]} · Единый порядок призыва`,
+      dc.x + 28,
+      dc.y + 122,
+      dc.w - 56,
+      '#c6d8ff',
+      18.5,
+      'left'
+    );
+    const dailyRecordText =
+      Storage.dailyBestDate === dailyCfg.dateKey
+        ? `Сегодняшний рекорд: В${Storage.dailyBestWave} · Счёт: ${Storage.dailyBestScore}`
+        : 'Ещё нет попытки сегодня — испытай общий сид дня!';
+    this.drawOutlinedText(
+      dailyRecordText,
+      dc.x + 28,
+      dc.y + 156,
+      Storage.dailyBestDate === dailyCfg.dateKey ? '#ffe55c' : '#9bb4d9',
+      17.5,
       'left'
     );
 
     // 3. Mutators Section
     const mutUnlocked = Storage.unlockedMutators;
-    this.drawOutlinedText('МУТАТОРЫ ИСПЫТАНИЯ (Hard Mode)', GAME_WIDTH * 0.5, 926, '#ffe599', 26, 'center');
-    if (!mutUnlocked) {
+    this.drawOutlinedText('МУТАТОРЫ ИСПЫТАНИЯ (Hard Mode)', GAME_WIDTH * 0.5, 958, '#ffe599', 25, 'center');
+    if (dailySelected) {
+      this.drawOutlinedText(
+        `📅 В забеге дня зафиксирован мутатор: ${mutLabelMap[dailyCfg.dailyMutator]}`,
+        GAME_WIDTH * 0.5,
+        994,
+        '#9fd8ff',
+        18.5,
+        'center'
+      );
+    } else if (!mutUnlocked) {
       this.drawOutlinedText(
         '🔒 Откроется после победы в Испытании Архимага',
         GAME_WIDTH * 0.5,
-        964,
+        994,
         '#ff9c7a',
-        20,
+        19,
         'center'
       );
     } else if (!hardSelected) {
       this.drawOutlinedText(
         'Выберите «Испытание Архимага», чтобы активировать мутаторы',
         GAME_WIDTH * 0.5,
-        964,
+        994,
         '#c7b89d',
-        19,
+        18.5,
         'center'
       );
     } else {
       this.drawOutlinedText(
         `Множитель счёта Hard Mode: ×${this.getMutatorScoreMultiplier().toFixed(2)}`,
         GAME_WIDTH * 0.5,
-        964,
+        994,
         '#ffe55c',
-        20,
+        19,
         'center'
       );
     }
@@ -9576,33 +9768,47 @@ export class Game {
     for (const m of mutDefs) {
       const mr = this.modeMutatorRects[m.id];
       const canToggle = mutUnlocked && hardSelected;
-      const isOn = canToggle && this.activeMutators.has(m.id);
+      const isOn = dailySelected ? dailyCfg.dailyMutator === m.id : canToggle && this.activeMutators.has(m.id);
 
       ctx.save();
-      if (!mutUnlocked) ctx.globalAlpha = 0.6;
-      else if (!hardSelected) ctx.globalAlpha = 0.72;
+      if (dailySelected && !isOn) ctx.globalAlpha = 0.5;
+      else if (!dailySelected && !mutUnlocked) ctx.globalAlpha = 0.6;
+      else if (!dailySelected && !hardSelected) ctx.globalAlpha = 0.72;
 
-      ctx.fillStyle = isOn ? '#3b2416' : '#18120e';
-      ctx.strokeStyle = isOn ? '#ffe55c' : canToggle ? '#7d6342' : '#4a3d2e';
+      ctx.fillStyle = isOn ? (dailySelected ? '#1d2848' : '#3b2416') : '#18120e';
+      ctx.strokeStyle = isOn ? (dailySelected ? '#7ec8ff' : '#ffe55c') : canToggle ? '#7d6342' : '#4a3d2e';
       ctx.lineWidth = isOn ? 4 : 2.5;
       ctx.beginPath();
       ctx.roundRect(mr.x, mr.y, mr.w, mr.h, 16);
       ctx.fill();
       ctx.stroke();
 
-      this.drawOutlinedText(`${m.title} (${m.mult})`, mr.x + 26, mr.y + 52, isOn ? '#ffe55c' : '#fff0d4', 24, 'left');
+      this.drawOutlinedText(`${m.title} (${m.mult})`, mr.x + 26, mr.y + 50, isOn ? (dailySelected ? '#b3e3ff' : '#ffe55c') : '#fff0d4', 24, 'left');
       this.drawOutlinedText(m.desc, mr.x + 26, mr.y + 98, '#d8c5a3', 19, 'left');
 
-      const pillTxt = !mutUnlocked ? '🔒 ЗАКРЫТО' : !hardSelected ? 'HARD ONLY' : isOn ? '✓ ВКЛ' : 'ВЫКЛ';
-      const pillColor = isOn ? '#73ff9d' : !mutUnlocked ? '#ff9c7a' : '#b8a890';
-      this.drawOutlinedText(pillTxt, mr.x + mr.w - 26, mr.y + 82, pillColor, 22, 'right');
+      const pillTxt = dailySelected
+        ? isOn
+          ? '📅 ДНЯ'
+          : '—'
+        : !mutUnlocked
+          ? '🔒 ЗАКРЫТО'
+          : !hardSelected
+            ? 'HARD ONLY'
+            : isOn
+              ? '✓ ВКЛ'
+              : 'ВЫКЛ';
+      const pillColor = isOn ? (dailySelected ? '#7ec8ff' : '#73ff9d') : !mutUnlocked ? '#ff9c7a' : '#b8a890';
+      this.drawOutlinedText(pillTxt, mr.x + mr.w - 26, mr.y + 76, pillColor, 21, 'right');
       ctx.restore();
     }
 
     // 4. Start Button
     const sb = this.modeStartBtnRect;
     const sGrad = ctx.createLinearGradient(sb.x, sb.y, sb.x, sb.y + sb.h);
-    if (hardSelected) {
+    if (dailySelected) {
+      sGrad.addColorStop(0, '#5a94ff');
+      sGrad.addColorStop(1, '#2a3ca8');
+    } else if (hardSelected) {
       sGrad.addColorStop(0, '#ff7745');
       sGrad.addColorStop(1, '#a82218');
     } else {
@@ -9610,27 +9816,34 @@ export class Game {
       sGrad.addColorStop(1, '#1a7a3e');
     }
     ctx.fillStyle = sGrad;
-    ctx.strokeStyle = '#ffe55c';
+    ctx.strokeStyle = dailySelected ? '#a8ddff' : '#ffe55c';
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.roundRect(sb.x, sb.y, sb.w, sb.h, 26);
     ctx.fill();
     ctx.stroke();
-    this.drawOutlinedText('НАЧАТЬ БИТВУ', sb.x + sb.w * 0.5, sb.y + 71, '#ffffff', 38, 'center');
+    this.drawOutlinedText(
+      dailySelected ? 'НАЧАТЬ ЗАБЕГ ДНЯ' : 'НАЧАТЬ БИТВУ',
+      sb.x + sb.w * 0.5,
+      sb.y + 68,
+      '#ffffff',
+      dailySelected ? 34 : 38,
+      'center'
+    );
 
     const startHp = this.computeModeBaseHp();
     const maxCap =
-      hardSelected && this.activeMutators.has('mana_inflation')
+      this.mode === 'hard' && this.activeMutators.has('mana_inflation')
         ? MAX_SUMMON_COST_INFLATION
-        : hardSelected
+        : this.mode === 'hard'
           ? MAX_SUMMON_COST_HARD
           : MAX_SUMMON_COST_CASUAL;
     this.drawOutlinedText(
       `Старт: ${startHp} HP · Макс. цена призыва: ${maxCap}🪙 · Зеркало: ${this.getBlessedSummonInterval()} призывов`,
       GAME_WIDTH * 0.5,
-      this.modeModalOpenedMidRun ? 1684 : 1694,
+      1644,
       '#e8d5b5',
-      20,
+      19.5,
       'center'
     );
 
@@ -9787,16 +10000,26 @@ export class Game {
     ctx.restore();
 
     ctx.fillStyle = 'rgba(28, 20, 14, 0.94)';
-    ctx.strokeStyle = this.mode === 'hard' ? '#ff7745' : '#d4a353';
+    ctx.strokeStyle = this.isDailyChallenge ? '#7ec8ff' : this.mode === 'hard' ? '#ff7745' : '#d4a353';
     ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.roundRect(160, 580, 760, 345, 24);
+    ctx.roundRect(160, 580, 760, 340, 24);
     ctx.fill();
     ctx.stroke();
 
-    const modeTitle =
-      this.mode === 'hard' ? '🔥 ИСПЫТАНИЕ АРХИМАГА (HARD)' : '🌟 ХРОНИКИ ДОЛИНЫ (CASUAL)';
-    this.drawOutlinedText(modeTitle, GAME_WIDTH * 0.5, 636, this.mode === 'hard' ? '#ff9a73' : '#a6ffbe', 25, 'center');
+    const modeTitle = this.isDailyChallenge
+      ? `📅 ЗАБЕГ ДНЯ (${this.dailyConfig.dateKey})`
+      : this.mode === 'hard'
+        ? '🔥 ИСПЫТАНИЕ АРХИМАГА (HARD)'
+        : '🌟 ХРОНИКИ ДОЛИНЫ (CASUAL)';
+    this.drawOutlinedText(
+      modeTitle,
+      GAME_WIDTH * 0.5,
+      636,
+      this.isDailyChallenge ? '#a8ddff' : this.mode === 'hard' ? '#ff9a73' : '#a6ffbe',
+      25,
+      'center'
+    );
 
     if (this.mode === 'hard') {
       const res = this.lastRunResult ?? this.computeHardScoreAndRank(true);
@@ -9817,17 +10040,14 @@ export class Game {
         21,
         'center'
       );
-      const bestRank = Storage.bestHardRank === 'none' ? '—' : Storage.bestHardRank;
-      this.drawOutlinedText(
-        `HP: ${res.hpLeft}/${this.baseMaxHp}  ·  Рекорд: ${Storage.bestHardScore} (Ранг ${bestRank})`,
-        GAME_WIDTH * 0.5,
-        812,
-        '#ffd98e',
-        22,
-        'center'
-      );
-      if (Storage.unlockedMutators) {
-        this.drawOutlinedText('🔓 Мутаторы Hard Mode доступны!', GAME_WIDTH * 0.5, 874, '#ffe55c', 22, 'center');
+      const bestLine = this.isDailyChallenge
+        ? `Рекорд дня: В${Storage.dailyBestWave} · Счёт: ${Storage.dailyBestScore}`
+        : `HP: ${res.hpLeft}/${this.baseMaxHp}  ·  Рекорд: ${Storage.bestHardScore} (Ранг ${Storage.bestHardRank === 'none' ? '—' : Storage.bestHardRank})`;
+      this.drawOutlinedText(bestLine, GAME_WIDTH * 0.5, 812, '#ffd98e', 22, 'center');
+      if (this.isDailyChallenge) {
+        this.drawOutlinedText(`«${this.dailyConfig.titleRu}» · Пройден!`, GAME_WIDTH * 0.5, 872, '#a8ddff', 22, 'center');
+      } else if (Storage.unlockedMutators) {
+        this.drawOutlinedText('🔓 Мутаторы Hard Mode доступны!', GAME_WIDTH * 0.5, 872, '#ffe55c', 22, 'center');
       }
     } else {
       this.drawOutlinedText(
@@ -9857,7 +10077,36 @@ export class Game {
       );
     }
 
-    this.renderEndMvpPanel(160, 948, 760, 294);
+    this.renderEndMvpPanel(160, 934, 760, 270);
+
+    // Glowing Endless Mode button (W19+)
+    const eb = this.endEndlessBtnRect;
+    ctx.save();
+    const endlessPulse = 0.5 + 0.5 * Math.sin(this.totalTime * 4.5);
+    ctx.shadowColor = `rgba(182, 118, 255, ${(0.35 + endlessPulse * 0.35).toFixed(2)})`;
+    ctx.shadowBlur = 16 + endlessPulse * 8;
+    const eGrad = ctx.createLinearGradient(eb.x, eb.y, eb.x, eb.y + eb.h);
+    eGrad.addColorStop(0, '#7c3aed');
+    eGrad.addColorStop(0.55, '#5b21b6');
+    eGrad.addColorStop(1, '#3b0764');
+    ctx.fillStyle = eGrad;
+    ctx.strokeStyle = '#ffe55c';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(eb.x, eb.y, eb.w, eb.h, 22);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    this.drawFittedOutlinedText(
+      '♾️ БЕСКОНЕЧНЫЙ РЕЖИМ (В19+)',
+      eb.x + eb.w * 0.5,
+      eb.y + eb.h * 0.5 + 10,
+      eb.w - 36,
+      '#fff4cc',
+      29,
+      'center'
+    );
+
     this.drawShareButton(
       this.endShareBtnRect,
       this.isGeneratingShareCard ? '⏳ СОЗДАЁМ КАРТОЧКУ...' : '📤 ПОДЕЛИТЬСЯ',
@@ -9874,21 +10123,32 @@ export class Game {
     ctx.save();
     ctx.fillStyle = 'rgba(10, 12, 20, 0.78)';
     ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-    this.drawModalBox(160, 500, 760, 1018, 'ПОРАЖЕНИЕ');
+    this.drawModalBox(160, 500, 760, 1018, this.isEndless ? 'КОНЕЦ ПОХОДА ∞' : 'ПОРАЖЕНИЕ');
 
-    const modeTitle =
-      this.mode === 'hard' ? '🔥 ИСПЫТАНИЕ АРХИМАГА (HARD)' : '🌟 ХРОНИКИ ДОЛИНЫ (CASUAL)';
-    this.drawOutlinedText(modeTitle, GAME_WIDTH * 0.5, 650, this.mode === 'hard' ? '#ff9a73' : '#a6ffbe', 24, 'center');
-
-    const modeBestWave = this.mode === 'hard' ? Storage.bestWaveHard : Storage.bestWaveCasual;
+    const modeTitle = this.isDailyChallenge
+      ? `📅 ЗАБЕГ ДНЯ (${this.dailyConfig.dateKey})`
+      : this.isEndless
+        ? this.mode === 'hard'
+          ? '♾️ БЕСКОНЕЧНЫЙ HARD'
+          : '♾️ БЕСКОНЕЧНЫЙ CASUAL'
+        : this.mode === 'hard'
+          ? '🔥 ИСПЫТАНИЕ АРХИМАГА (HARD)'
+          : '🌟 ХРОНИКИ ДОЛИНЫ (CASUAL)';
     this.drawOutlinedText(
-      `Волна ${Math.min(this.waveIndex + 1, WAVES.length)}/${WAVES.length} · Рекорд: ${modeBestWave}/${WAVES.length}`,
+      modeTitle,
       GAME_WIDTH * 0.5,
-      708,
-      '#ffd98e',
-      27,
+      650,
+      this.isDailyChallenge ? '#a8ddff' : this.isEndless ? '#e2a3ff' : this.mode === 'hard' ? '#ff9a73' : '#a6ffbe',
+      24,
       'center'
     );
+
+    const bestEndless = this.mode === 'hard' ? Storage.bestEndlessWaveHard : Storage.bestEndlessWaveCasual;
+    const modeBestWave = this.mode === 'hard' ? Storage.bestWaveHard : Storage.bestWaveCasual;
+    const waveLine = this.isEndless
+      ? `♾️ Бесконечная Волна ${this.waveIndex + 1} · Рекорд ∞: В${Math.max(bestEndless, this.waveIndex + 1)}`
+      : `Волна ${Math.min(this.waveIndex + 1, WAVES.length)}/${WAVES.length} · Рекорд: ${modeBestWave}/${WAVES.length}`;
+    this.drawFittedOutlinedText(waveLine, GAME_WIDTH * 0.5, 708, 700, '#ffd98e', 26, 'center');
 
     if (this.mode === 'hard') {
       const res = this.lastRunResult ?? this.computeHardScoreAndRank(false);
@@ -9909,15 +10169,10 @@ export class Game {
         21,
         'center'
       );
-      const bestRank = Storage.bestHardRank === 'none' ? '—' : Storage.bestHardRank;
-      this.drawOutlinedText(
-        `Лучший счёт: ${Storage.bestHardScore} (Ранг ${bestRank})`,
-        GAME_WIDTH * 0.5,
-        894,
-        '#ffd98e',
-        22,
-        'center'
-      );
+      const bestLine = this.isDailyChallenge
+        ? `Рекорд дня: В${Storage.dailyBestWave} · Счёт: ${Storage.dailyBestScore}`
+        : `Лучший счёт: ${Storage.bestHardScore} (Ранг ${Storage.bestHardRank === 'none' ? '—' : Storage.bestHardRank})`;
+      this.drawOutlinedText(bestLine, GAME_WIDTH * 0.5, 894, '#ffd98e', 22, 'center');
     } else {
       this.drawOutlinedText(
         `Проценты за забег: +${this.totalInterestEarned}🪙`,
@@ -9928,7 +10183,9 @@ export class Game {
         'center'
       );
       this.drawOutlinedText(
-        `Побед в Хрониках Долины: ${Storage.victoriesCasual}`,
+        this.isEndless
+          ? `Рекорд ∞ (Casual): Волна ${Math.max(bestEndless, this.waveIndex + 1)}`
+          : `Побед в Хрониках Долины: ${Storage.victoriesCasual}`,
         GAME_WIDTH * 0.5,
         854,
         '#ffd98e',
@@ -9937,7 +10194,7 @@ export class Game {
       );
     }
 
-    this.renderEndMvpPanel(196, 948, 688, 294);
+    this.renderEndMvpPanel(196, 934, 688, 270);
     this.drawShareButton(
       this.endShareBtnRect,
       this.isGeneratingShareCard ? '⏳ СОЗДАЁМ КАРТОЧКУ...' : '📤 ПОДЕЛИТЬСЯ',
@@ -10062,23 +10319,43 @@ export class Game {
 
     try {
       const unlockedCount = Storage.getUnlockedTitanCount();
-      const waveReached = Math.min(WAVES.length, this.status === 'victory' ? WAVES.length : this.waveIndex + 1);
+      const waveReached = this.isEndless
+        ? this.waveIndex + 1
+        : Math.min(WAVES.length, this.status === 'victory' ? WAVES.length : this.waveIndex + 1);
       const url = 'https://onlineboard.fun/elemental-merge-td/';
 
       let shareText: string;
       if (codexTitanId) {
         const spec = getTitanSpec(codexTitanId);
         shareText = `✦ Elemental Guardians: пробудил Титана VII «${spec.nameRu}» (64×)! Титанов VII: ${unlockedCount}/15. Играй бесплатно: ${url}`;
+      } else if (this.isDailyChallenge) {
+        const res = this.lastRunResult ?? this.computeHardScoreAndRank(this.status === 'victory');
+        const hero = this.pickShareFeaturedGuardian();
+        const heroName = hero ? this.getGuardianDisplaySpec(hero).nameRu : 'Стражи';
+        const outcome = this.isEndless
+          ? `Endless В${waveReached}`
+          : this.status === 'victory'
+            ? 'Победа'
+            : `Волна ${waveReached}/${WAVES.length}`;
+        shareText = `📅 Elemental Guardians (Забег дня ${this.dailyConfig.dateKey}) — ${outcome}, счёт ${res.score}! MVP: ${heroName}. ${url}`;
       } else if (this.mode === 'hard') {
         const res = this.lastRunResult ?? this.computeHardScoreAndRank(this.status === 'victory');
         const hero = this.pickShareFeaturedGuardian();
         const heroName = hero ? this.getGuardianDisplaySpec(hero).nameRu : 'Стражи';
-        const outcome = this.status === 'victory' ? 'Победа' : `Волна ${waveReached}/${WAVES.length}`;
+        const outcome = this.isEndless
+          ? `Endless В${waveReached}`
+          : this.status === 'victory'
+            ? 'Победа'
+            : `Волна ${waveReached}/${WAVES.length}`;
         shareText = `🔥 Elemental Guardians (HARD) — ${outcome}, Ранг ${res.rank}, счёт ${res.score}! MVP: ${heroName}. Титанов VII: ${unlockedCount}/15. ${url}`;
       } else {
         const hero = this.pickShareFeaturedGuardian();
         const heroName = hero ? this.getGuardianDisplaySpec(hero).nameRu : 'Стражи';
-        const outcome = this.status === 'victory' ? 'Победа 18/18!' : `Волна ${waveReached}/${WAVES.length}`;
+        const outcome = this.isEndless
+          ? `Endless В${waveReached}`
+          : this.status === 'victory'
+            ? 'Победа 18/18!'
+            : `Волна ${waveReached}/${WAVES.length}`;
         shareText = `🌟 Elemental Guardians (Casual) — ${outcome} MVP: ${heroName}. Титанов VII: ${unlockedCount}/15. Играй бесплатно: ${url}`;
       }
 
@@ -10415,7 +10692,9 @@ export class Game {
 
     // 2. Header Pill
     const unlockedCount = Storage.getUnlockedTitanCount();
-    const wReached = Math.min(WAVES.length, this.status === 'victory' ? WAVES.length : this.waveIndex + 1);
+    const wReached = this.isEndless
+      ? this.waveIndex + 1
+      : Math.min(WAVES.length, this.status === 'victory' ? WAVES.length : this.waveIndex + 1);
     const pillX = 82;
     const pillY = 262;
     const pillW = GAME_WIDTH - 164;
@@ -10425,7 +10704,15 @@ export class Game {
     pillGrad.addColorStop(0, 'rgba(38, 28, 18, 0.94)');
     pillGrad.addColorStop(1, 'rgba(20, 14, 10, 0.94)');
     offCtx.fillStyle = pillGrad;
-    offCtx.strokeStyle = isCodexShare ? heroColor : this.mode === 'hard' ? '#ff7745' : '#ffe55c';
+    offCtx.strokeStyle = isCodexShare
+      ? heroColor
+      : this.isDailyChallenge
+        ? '#7ec8ff'
+        : this.isEndless
+          ? '#c084fc'
+          : this.mode === 'hard'
+            ? '#ff7745'
+            : '#ffe55c';
     offCtx.lineWidth = 4;
     offCtx.beginPath();
     offCtx.roundRect(pillX, pillY, pillW, pillH, 41);
@@ -10441,6 +10728,29 @@ export class Game {
         pillW - 56,
         '#ffe894',
         29,
+        'center'
+      );
+    } else if (this.isDailyChallenge) {
+      const res = this.lastRunResult ?? this.computeHardScoreAndRank(this.status === 'victory');
+      const wLabel = this.isEndless ? `ENDLESS В${wReached}` : `ВОЛНА ${wReached}/${WAVES.length}`;
+      drawFittedText(
+        `📅 ЗАБЕГ ДНЯ (${this.dailyConfig.dateKey}) · ${wLabel} · СЧЁТ ${res.score}`,
+        540,
+        pillY + 51,
+        pillW - 56,
+        '#a8ddff',
+        24,
+        'center'
+      );
+    } else if (this.isEndless) {
+      const modeTag = this.mode === 'hard' ? 'HARD' : 'CASUAL';
+      drawFittedText(
+        `♾️ ENDLESS (${modeTag}) · ВОЛНА ${wReached} · ТИТАНОВ: ${unlockedCount}/15`,
+        540,
+        pillY + 51,
+        pillW - 56,
+        '#e2a3ff',
+        25,
         'center'
       );
     } else if (this.mode === 'hard') {

@@ -28,6 +28,11 @@ export interface SaveDataV3 {
   totalMerges: number;
   totalRuns: number;
   bestReactionCombo: number;
+  bestEndlessWaveCasual: number;
+  bestEndlessWaveHard: number;
+  dailyBestDate: string;
+  dailyBestWave: number;
+  dailyBestScore: number;
 }
 
 const HARD_RANK_ORDER: Record<HardRank, number> = {
@@ -93,6 +98,11 @@ function createDefaultSave(): SaveDataV3 {
     totalMerges: 0,
     totalRuns: 0,
     bestReactionCombo: 0,
+    bestEndlessWaveCasual: 0,
+    bestEndlessWaveHard: 0,
+    dailyBestDate: '',
+    dailyBestWave: 0,
+    dailyBestScore: 0,
   };
 }
 
@@ -145,6 +155,11 @@ class GameStorage {
         totalMerges: sanitizeCount(rec.totalMerges, 0),
         totalRuns: sanitizeCount(rec.totalRuns, victoriesCasual + victoriesHard),
         bestReactionCombo: sanitizeCount(rec.bestReactionCombo, 0),
+        bestEndlessWaveCasual: sanitizeCount(rec.bestEndlessWaveCasual, 0),
+        bestEndlessWaveHard: sanitizeCount(rec.bestEndlessWaveHard, 0),
+        dailyBestDate: typeof rec.dailyBestDate === 'string' ? rec.dailyBestDate : '',
+        dailyBestWave: sanitizeCount(rec.dailyBestWave, 0),
+        dailyBestScore: sanitizeScore(rec.dailyBestScore, 0),
       };
     } catch {
       return createDefaultSave();
@@ -224,6 +239,67 @@ class GameStorage {
 
   get bestReactionCombo(): number {
     return this.data.bestReactionCombo;
+  }
+
+  get bestEndlessWaveCasual(): number {
+    return this.data.bestEndlessWaveCasual;
+  }
+
+  get bestEndlessWaveHard(): number {
+    return this.data.bestEndlessWaveHard;
+  }
+
+  get dailyBestDate(): string {
+    return this.data.dailyBestDate;
+  }
+
+  get dailyBestWave(): number {
+    return this.data.dailyBestWave;
+  }
+
+  get dailyBestScore(): number {
+    return this.data.dailyBestScore;
+  }
+
+  recordEndlessWave(mode: GameMode, waveNumber: number): void {
+    if (!Number.isFinite(waveNumber)) return;
+    const w = Math.max(0, Math.floor(waveNumber));
+    let changed = false;
+    if (mode === 'casual' && w > this.data.bestEndlessWaveCasual) {
+      this.data.bestEndlessWaveCasual = w;
+      changed = true;
+    } else if (mode === 'hard' && w > this.data.bestEndlessWaveHard) {
+      this.data.bestEndlessWaveHard = w;
+      changed = true;
+    }
+    if (changed) {
+      this.persist();
+    }
+  }
+
+  recordDailyResult(dateKey: string, waveReached: number, score: number): void {
+    if (!dateKey) return;
+    const w = Math.max(1, Math.floor(Number.isFinite(waveReached) ? waveReached : 1));
+    const s = sanitizeScore(score, 0);
+    if (this.data.dailyBestDate !== dateKey) {
+      this.data.dailyBestDate = dateKey;
+      this.data.dailyBestWave = w;
+      this.data.dailyBestScore = s;
+      this.persist();
+      return;
+    }
+    let changed = false;
+    if (w > this.data.dailyBestWave) {
+      this.data.dailyBestWave = w;
+      changed = true;
+    }
+    if (s > this.data.dailyBestScore) {
+      this.data.dailyBestScore = s;
+      changed = true;
+    }
+    if (changed) {
+      this.persist();
+    }
   }
 
   markFtueCompleted(): void {
