@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Elemental Guardians — Merge + Tower Defense Redesign &amp; GDD</title>
+    <title>Elemental Guardians — GDD v3.1 (2-Merge + Tower Defense)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
@@ -43,7 +43,7 @@
       }
       h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); margin-bottom: 8px; }
       h3 { margin-bottom: 8px; }
-      .subtitle { color: var(--muted); max-width: 820px; margin: 0 auto 20px; font-size: 1.05rem; }
+      .subtitle { color: var(--muted); max-width: 900px; margin: 0 auto 20px; font-size: 1.05rem; }
       .cta-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 18px; }
       .btn {
         display: inline-flex;
@@ -215,6 +215,74 @@
       .el-light { color: var(--light); }
       .el-dark { color: var(--dark); }
 
+      /* Interactive 5x5 Titan Matrix */
+      .matrix-5x5 {
+        display: grid;
+        grid-template-columns: 92px repeat(5, minmax(112px, 1fr));
+        gap: 8px;
+        margin-top: 12px;
+        min-width: 680px;
+      }
+      .matrix-hdr {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 900;
+        font-size: 0.85rem;
+        padding: 8px;
+        border-radius: 10px;
+        background: rgba(0, 0, 0, 0.35);
+      }
+      .matrix-cell {
+        background: #121726;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 12px;
+        padding: 9px 8px;
+        text-align: center;
+        cursor: pointer;
+        transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+        color: var(--text);
+        font-family: inherit;
+      }
+      .matrix-cell:hover { transform: translateY(-2px); border-color: var(--gold); }
+      .matrix-cell.diag {
+        background: linear-gradient(180deg, rgba(255, 217, 102, 0.14) 0%, rgba(18, 23, 38, 0.95) 100%);
+        border-color: rgba(255, 217, 102, 0.48);
+      }
+      .matrix-cell.selected {
+        border: 2px solid var(--gold);
+        box-shadow: 0 0 18px rgba(255, 217, 102, 0.28);
+        background: #232a42;
+      }
+      .matrix-cell .m-tag {
+        display: block;
+        font-size: 0.68rem;
+        font-weight: 900;
+        opacity: 0.85;
+        margin-bottom: 3px;
+      }
+      .matrix-cell .m-name {
+        display: block;
+        font-size: 0.8rem;
+        font-weight: 800;
+        line-height: 1.25;
+      }
+      .titan-detail-box {
+        margin-top: 14px;
+        background: #101524;
+        border: 2px solid var(--gold);
+        border-radius: 14px;
+        padding: 16px;
+      }
+
+      code {
+        background: rgba(255, 255, 255, 0.08);
+        padding: 1px 6px;
+        border-radius: 6px;
+        font-size: 0.88em;
+        color: #ffe89e;
+      }
+
       /* Lightbox Modal */
       .lightbox {
         display: none;
@@ -287,52 +355,56 @@
   </head>
   <body>
     <header class="hero">
-      <h1>ELEMENTAL GUARDIANS — MERGE + TOWER DEFENSE</h1>
+      <h1>ELEMENTAL GUARDIANS — GDD v3.1</h1>
       <p class="subtitle">
-        Полный Game Design Document, 3 альтернативные концепции, 12 визуальных макетов 9:16,
-        9-кадровый интерактивный Storyboard, таблицы эволюции I→IV и экономический баланс без Match-3.
+        Чистый <strong>2-Merge (1+1) + Tower Defense</strong>: 6 соло-ступеней («3 Возраста × ★/★★») →
+        <strong>✦ Супер-Фаза VII (64×, 15 Титанов)</strong>, Алтарь Призыва Ур. 1→3 («Волна Возвышения»),
+        18 волн (3 акта), экономика <code>Interest</code>, Кодекс <code>5×5</code> и режимы <em>Casual / Hard Mode</em>.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="./">▶ Играть в прототип Living Battlefield</a>
+        <a class="btn btn-primary" href="./">▶ Играть в Living Battlefield</a>
         <a class="btn btn-secondary" href="#mockups">12 Макетов (9:16)</a>
         <a class="btn btn-secondary" href="#storyboard">Storyboard (9 кадров)</a>
-        <a class="btn btn-secondary" href="#logic">Логика и гибриды</a>
-        <a class="btn btn-secondary" href="#economy">Экономика</a>
-        <a class="btn btn-secondary" href="#comparison">Оценка и вердикт</a>
+        <a class="btn btn-secondary" href="#logic">2-Merge, Алтарь &amp; Титаны VII</a>
+        <a class="btn btn-secondary" href="#economy">Экономика, 18 волн &amp; Hard Mode</a>
+        <a class="btn btn-secondary" href="#comparison">Оценка и решения 14 слотов</a>
       </div>
     </header>
 
     <main>
       <section id="concept">
-        <h2>1. Новая концепция, Core Loop и ограничения</h2>
+        <h2>1. Концепция v3.1, Core Loop и ограничения</h2>
         <p>
           <strong>Elemental Guardians</strong> полностью отказывается от механики Match-3, поля кристаллов и любых головоломок,
-          превращаясь в чистый, тактильный и глубокий <strong>Merge + Tower Defense</strong>. Игрок защищает магический замок
-          от наступающих волн врагов: призывает драконов пяти стихий
+          превращаясь в тактильный и глубокий <strong>Merge + Tower Defense</strong>. Игрок защищает замок на протяжении
+          <strong>18 волн (3 акта по 6 волн)</strong>: призывает драконов пяти стихий
           (<span class="el-pill el-fire">Fire</span><span class="el-pill el-water">Water</span><span class="el-pill el-nature">Nature</span><span class="el-pill el-light">Light</span><span class="el-pill el-dark">Dark</span>),
-          объединяет тройки совместимых существ и стратегически размещает их на изгибах дороги.
+          прокачивает <strong>Алтарь Призыва (Ур. 1→2→3)</strong>, объединяет пары по единому правилу <strong>2-Merge (1 + 1)</strong>
+          до <strong>Rank VII (64× R1)</strong> и управляет расстановкой на <strong>14 слотах</strong> (8 боевых постов + 6 рунных гнёзд).
         </p>
         <div class="loop-bar">
-          <span class="loop-pill">Summon</span><span class="arrow">→</span>
-          <span class="loop-pill">Merge (×3)</span><span class="arrow">→</span>
-          <span class="loop-pill">Position</span><span class="arrow">→</span>
-          <span class="loop-pill">Defend</span><span class="arrow">→</span>
-          <span class="loop-pill">Earn <span class="coin"></span></span><span class="arrow">→</span>
-          <span class="loop-pill">Evolve (I→IV)</span>
+          <span class="loop-pill">Summon + Алтарь 1→3</span><span class="arrow">→</span>
+          <span class="loop-pill">Hatch (0.72с)</span><span class="arrow">→</span>
+          <span class="loop-pill">2-Merge (1+1: I→VI)</span><span class="arrow">→</span>
+          <span class="loop-pill">Синтез VI+VI → VII</span><span class="arrow">→</span>
+          <span class="loop-pill">Position &amp; 5 Реакций</span><span class="arrow">→</span>
+          <span class="loop-pill">Interest <span class="coin"></span> + Трофеи</span>
         </div>
         <div class="grid-2" style="margin-top: 16px;">
           <div class="card">
-            <h4>Доступность + Глубина</h4>
+            <h4>Доступность + Стратегическая глубина</h4>
             <p style="margin:0;">
-              <strong>Ребёнку:</strong> одна большая кнопка <strong>SUMMON</strong>, наглядное вылупление из яйца и понятное правило «3 малыша → Страж II, 2 одинаковых Стража → Старейшина III → Владыка IV».<br/>
-              <strong>Взрослому:</strong> дилемма между <em>Чистым Владыкой (3×A)</em> и <em>Гибридом (2+1)</em>, ауры стихий, 3 эшелона дальности и осознанный выбор рецепта без случайных авто-слияний.
+              <strong>Новичку (0.1с читаемости):</strong> правило <code>1 + 1</code> на всех рангах, система «3 Возраста × ★/★★»,
+              <code>Focus-Dimming 35%</code> при касании, синхронный блик готовых пар каждые <code>2.5с</code> и умная кнопка <strong>⚡ СЛИЯНИЕ ×2</strong>.<br/>
+              <strong>Мастеру TD:</strong> выбор между <em>Первородным Абсолютом VII</em> (глобальный Домен +50% и Ульта) и
+              <em>Супер-Гибридом VII</em>, 5 полевых реакций, экономика <code>Interest</code> (до +45 <span class="coin"></span>) и увод защитников от телеграфа босса в <em>Hard Mode</em>.
             </p>
           </div>
           <div class="card">
-            <h4>Строгие рамки редизайна</h4>
+            <h4>Матрица соответствия редизайна</h4>
             <p style="margin:0;">
-              <strong>Сохранено:</strong> 5 стихий, сказочный 3D-фэнтези стиль, замок с порталом, дорога, драконы и гибриды, вертикаль 9:16.<br/>
-              <strong>Удалено:</strong> 7×7 поле кристаллов, свайпы кристаллов, «три в ряд», мана-кристаллы и каменные блокеры поля.
+              <strong>Сохранено и развито:</strong> 5 стихий, сказочный 3D-фэнтези стиль, замок, портал, S-дорога, водопад, <code>9:16</code> (<code>1080×1920</code>), 15 финальных Титанов <code>Rank VII</code>.<br/>
+              <strong>Удалено навсегда:</strong> 7×7 поле кристаллов, свайпы «три в ряд», каменные блокеры и заторы из-за разных правил слияния на ранних рангах.
             </p>
           </div>
         </div>
@@ -346,7 +418,7 @@
             <h3>Unified Battlefield</h3>
             <p>
               <strong>Композиция:</strong> 100% экрана занимает извилистая дорога с 12 каменными пьедесталами. Отдельного инвентаря нет.<br/>
-              <strong>Механика:</strong> призыв и 3-Merge происходят прямо на дороге. Максимум фокуса на TD, но при заполнении 10+ слотов игрок рискует случайно объединить важного защитника на линии фронта.
+              <strong>Механика:</strong> призыв и 2-Merge происходят прямо на дороге. Максимум фокуса на TD, но при заполнении 10+ слотов игрок рискует случайно объединить важного защитника с передовой.
             </p>
           </div>
           <div class="card">
@@ -358,11 +430,11 @@
             </p>
           </div>
           <div class="card winner">
-            <span class="badge">Concept C · РЕКОМЕНДОВАНА</span>
+            <span class="badge">Concept C · РЕКОМЕНДОВАНА И РЕАЛИЗОВАНА</span>
             <h3>Living Battlefield</h3>
             <p>
-              <strong>Композиция:</strong> бесшовная долина 9:16 без рамок и перегородок: 8 постов у дороги органично переходят в 6 рунных гнёзд на солнечной поляне у водопада.<br/>
-              <strong>Механика:</strong> слияния работают прямо между поляной и дорогой (авто-магнит берёт 3-го партнёра сначала с поляны, не оголяя защиту!).
+              <strong>Композиция:</strong> бесшовная долина <code>9:16</code> без перегородок: <code>8</code> боевых пьедесталов (<code>slots 0..7</code>) вдоль S-дороги органично переходят в <code>6</code> рунных гнёзд (<code>slots 8..13</code>) на солнечной поляне.<br/>
+              <strong>Механика:</strong> призыв в первую очередь идёт на поляну, а <strong>⚡ СЛИЯНИЕ ×2</strong> оставляет стража на боевом посту, забирая близнеца с поляны.
             </p>
           </div>
         </div>
@@ -380,7 +452,7 @@
         <div class="mockup-grid" id="mockupGrid">
           <div class="mockup-card" data-concept="a">
             <img src="./redesign/mockups/concept_a_1_early.jpg" alt="A1 Начало игры" />
-            <div class="mockup-caption"><strong>A1 · Начало игры</strong>12 постов вдоль дороги, 3 детёныша I ранга против Слаймов, кнопка SUMMON 25.</div>
+            <div class="mockup-caption"><strong>A1 · Начало игры</strong>12 постов вдоль дороги, малыши Возраста 1 против Слаймов, кнопка SUMMON 25.</div>
           </div>
           <div class="mockup-card" data-concept="a">
             <img src="./redesign/mockups/concept_a_2_battle.jpg" alt="A2 Активное сражение" />
@@ -388,11 +460,11 @@
           </div>
           <div class="mockup-card" data-concept="a">
             <img src="./redesign/mockups/concept_a_3_merge.jpg" alt="A3 Merge Moment" />
-            <div class="mockup-caption"><strong>A3 · Merge Moment (×3)</strong>Магнитная связка 3-го дракона и плашка предпросмотра Steam Dragon II.</div>
+            <div class="mockup-caption"><strong>A3 · Merge Moment (2-Merge)</strong>Магнитная связка пары и превью итогового стража до отпускания пальца.</div>
           </div>
           <div class="mockup-card" data-concept="a">
             <img src="./redesign/mockups/concept_a_4_boss.jpg" alt="A4 Boss Battle" />
-            <div class="mockup-caption"><strong>A4 · Boss Battle</strong>Магма-Голем и коронованные гибриды III–IV ранга у ворот замка.</div>
+            <div class="mockup-caption"><strong>A4 · Boss Battle</strong>Магма-Голем и высшие стражи у ворот замка.</div>
           </div>
           <div class="mockup-card" data-concept="b">
             <img src="./redesign/mockups/concept_b_1_early.jpg" alt="B1 Начало игры" />
@@ -400,31 +472,31 @@
           </div>
           <div class="mockup-card" data-concept="b">
             <img src="./redesign/mockups/concept_b_2_battle.jpg" alt="B2 Активное сражение" />
-            <div class="mockup-caption"><strong>B2 · Активное сражение</strong>Стражи II ранга держат дорогу, пока в саду подрастает резерв.</div>
+            <div class="mockup-caption"><strong>B2 · Активное сражение</strong>Крылатые стражи держат дорогу, пока в саду подрастает резерв для 2-Merge.</div>
           </div>
           <div class="mockup-card" data-concept="b">
             <img src="./redesign/mockups/concept_b_3_merge.jpg" alt="B3 Merge Moment" />
-            <div class="mockup-caption"><strong>B3 · Merge Moment (×3)</strong>Слияние 2× Water + 1× Nature в Dragon Garden в Lagoon Dragon II.</div>
+            <div class="mockup-caption"><strong>B3 · Merge Moment</strong>Синтез водных и природных сил: в v3.1 Великий Синтез VI+VI пробуждает Титана Лагуны VII.</div>
           </div>
           <div class="mockup-card" data-concept="b">
             <img src="./redesign/mockups/concept_b_4_boss.jpg" alt="B4 Boss Battle" />
-            <div class="mockup-caption"><strong>B4 · Boss Battle</strong>Финальная битва с Магма-Големом наверху и резервом II ранга внизу.</div>
+            <div class="mockup-caption"><strong>B4 · Boss Battle</strong>Финальное сражение с Магма-Големом наверху и резервом на нижней поляне.</div>
           </div>
           <div class="mockup-card" data-concept="c">
             <img src="./redesign/mockups/concept_c_1_early.jpg" alt="C1 Начало игры" />
-            <div class="mockup-caption"><strong>C1 · Начало игры (Winner)</strong>Бесшовная долина: посты у дороги + рунные гнёзда на солнечной поляне.</div>
+            <div class="mockup-caption"><strong>C1 · Начало игры (Winner)</strong>Бесшовная долина: 8 постов у дороги + 6 рунных гнёзд на солнечной поляне.</div>
           </div>
           <div class="mockup-card" data-concept="c">
             <img src="./redesign/mockups/concept_c_2_battle.jpg" alt="C2 Активное сражение" />
-            <div class="mockup-caption"><strong>C2 · Активное сражение</strong>Вихрь Лагуны, гейзер Пара, аура Света и шкала Благословенного яйца.</div>
+            <div class="mockup-caption"><strong>C2 · Активное сражение</strong>Стихийные потоки, кросс-реакции на дороге и шкала Зеркального Призыва.</div>
           </div>
           <div class="mockup-card" data-concept="c">
             <img src="./redesign/mockups/concept_c_3_merge.jpg" alt="C3 Merge Moment" />
-            <div class="mockup-caption"><strong>C3 · Merge Moment (×3)</strong>Кросс-зонное слияние с проекцией радиуса атаки и превью Solar Phoenix II.</div>
+            <div class="mockup-caption"><strong>C3 · Merge Moment</strong>Кросс-зонное слияние с поляны на дорогу с превью и проекцией радиуса атаки.</div>
           </div>
           <div class="mockup-card" data-concept="c">
             <img src="./redesign/mockups/concept_c_4_boss.jpg" alt="C4 Boss Battle" />
-            <div class="mockup-caption"><strong>C4 · Boss Battle</strong>Кульминация: Магма-Голем под ударами Shadowflame, Aurora и Eclipse IV ранга.</div>
+            <div class="mockup-caption"><strong>C4 · Boss Battle</strong>Кульминация: Магма-Голем под ударами Титанов VII (Теневое Пламя, Призматик, Затмение).</div>
           </div>
         </div>
       </section>
@@ -434,168 +506,185 @@
         <div class="storyboard-grid">
           <div class="sb-card">
             <img src="./redesign/storyboard/sb_01_summon.jpg" alt="1. Summon" />
-            <div class="sb-caption"><strong>1. Нажатие SUMMON</strong>Списание 25 <span class="coin"></span> и золотой луч призыва в свободное гнездо.</div>
+            <div class="sb-caption"><strong>1. Нажатие SUMMON</strong>Списание 25 <span class="coin"></span> и луч призыва в свободное гнездо (ранг зависит от Алтаря Ур. 1→3).</div>
           </div>
           <div class="sb-card">
             <img src="./redesign/storyboard/sb_02_hatch.jpg" alt="2. Hatch" />
-            <div class="sb-caption"><strong>2. Вылупление дракона</strong>Яйцо трескается за 0.72с и выпускает милого дракончика I ранга.</div>
+            <div class="sb-caption"><strong>2. Вылупление дракона</strong>Яйцо трескается за 0.72с и выпускает стража на поляну или пост.</div>
           </div>
           <div class="sb-card">
             <img src="./redesign/storyboard/sb_03_position.jpg" alt="3. Position" />
-            <div class="sb-caption"><strong>3. Перемещение и радиус</strong>При перетаскивании видны круг атаки и покрытые сегменты дороги.</div>
+            <div class="sb-caption"><strong>3. Перемещение и радиус</strong>При перетаскивании видны круг атаки, покрытые сегменты дороги и кольца Swap/Merge.</div>
           </div>
           <div class="sb-card">
-            <img src="./redesign/storyboard/sb_04_select_three.jpg" alt="4. Select 3" />
-            <div class="sb-caption"><strong>4. Выбор 3 существ</strong>Маркеры 1/3, 2/3, 3/3, магнитные нити и кнопка ОБЪЕДИНИТЬ ×3.</div>
+            <img src="./redesign/storyboard/sb_04_select_three.jpg" alt="4. Focus-Dimming & Pair Tether" />
+            <div class="sb-caption"><strong>4. Focus-Dimming &amp; Нити</strong>В v3.1 касание приглушает чужих на 35% и подсвечивает пары + кнопку ⚡ СЛИЯНИЕ ×2.</div>
           </div>
           <div class="sb-card">
             <img src="./redesign/storyboard/sb_05_preview.jpg" alt="5. Preview" />
-            <div class="sb-caption"><strong>5. Предпросмотр Merge</strong>Точный результат («Steam Dragon II · DPS 92») до отпускания пальца.</div>
+            <div class="sb-caption"><strong>5. Предпросмотр Merge</strong>Точный результат с именем, рангом и актуальным DPS (с учётом Аур) до отпускания пальца.</div>
           </div>
           <div class="sb-card">
-            <img src="./redesign/storyboard/sb_06_evolution.jpg" alt="6. Evolution" />
-            <div class="sb-caption"><strong>6. Моно-эволюция</strong>3 одинаковых дракончика сливаются в крылатого стража II ранга.</div>
+            <img src="./redesign/storyboard/sb_06_evolution.jpg" alt="6. Соло-эволюция I–VI" />
+            <div class="sb-caption"><strong>6. Соло-эволюция (1 + 1)</strong>Пара одной стихии переходит на следующий ранг: I→II→III→IV→V→VI (до 32× R1).</div>
           </div>
           <div class="sb-card">
-            <img src="./redesign/storyboard/sb_07_hybrid.jpg" alt="7. Hybrid" />
-            <div class="sb-caption"><strong>7. Создание гибрида (2+1)</strong>2× Fire + 1× Water образуют Парового Дракона с новой способностью.</div>
+            <img src="./redesign/storyboard/sb_07_hybrid.jpg" alt="7. Великий Синтез VII" />
+            <div class="sb-caption"><strong>7. Великий Синтез VII</strong>Любые два Архивладыки VI+VI пробуждают 1 из 15 Титанов VII (64×) с ритуалом 1.65с.</div>
           </div>
           <div class="sb-card">
-            <img src="./redesign/storyboard/sb_08_attack.jpg" alt="8. Attack" />
-            <div class="sb-caption"><strong>8. Стихийная атака</strong>Паровой гейзер замедляет рыцарей, наносит Термошок и приносит золото.</div>
+            <img src="./redesign/storyboard/sb_08_attack.jpg" alt="8. Стихийная атака" />
+            <div class="sb-caption"><strong>8. Реакции и Домены</strong>Термошок, Сверхпроводимость, Взрыв Спор, Раскол Бездны и Гнилостный Распад.</div>
           </div>
           <div class="sb-card">
-            <img src="./redesign/storyboard/sb_09_victory.jpg" alt="9. Victory" />
-            <div class="sb-caption"><strong>9. Победа над боссом</strong>Магма-Голем рассыпается в золото, фейерверки над замком и VICTORY!</div>
+            <img src="./redesign/storyboard/sb_09_victory.jpg" alt="9. Победа над боссом" />
+            <div class="sb-caption"><strong>9. Победа над боссом</strong>Падение Колосса на 18-й волне, фейерверки, ранг S/A/B/C и Топ-3 MVP по урону!</div>
           </div>
         </div>
       </section>
 
       <section id="logic">
-        <h2>5. Двухфазная логика Merge: Синтез стихий (I→II) и Возвышение вида (II→III→IV)</h2>
+        <h2>5. Архитектура GDD v3.1: 2-Merge, Алтарь, Читаемость, Реакции и Титаны VII</h2>
+
         <div class="grid-3" style="margin-bottom: 18px;">
           <div class="card">
-            <h4>Фаза 1 · Синтез стихий (I → II, 3 шт.)</h4>
+            <h4>Единый закон 2-Merge (1 + 1)</h4>
             <p style="margin:0;">
-              <strong>Чистый синтез (<code>3× A</code>):</strong> даёт Моно-Стража II, мгновенный кэшбэк <strong>+15 <span class="coin"></span></strong> и <strong>Ауру Владыки Стихии</strong> (+20%/+30%/+45% урона всем союзникам этой стихии на дороге).<br/>
-              <strong>Гибрид (<code>2× A + 1× B</code>):</strong> даёт парного гибрида (получает ауры <em>обоих</em> Владык!).<br/>
-              <strong>Запрет A+B+C:</strong> 3 разные стихии <em>не</em> сливаются никогда (макс. 2 стихии).
+              <strong>Соло-лестница (<code>Ranks I–VI</code> = <code>1→2→4→8→16→32×</code>):</strong> слияние разрешено <strong>строго при совпадении стихии</strong> (<code>A + A → Rank+1</code>). Перетаскивание разных стихий на рангах 1–5 выполняет мгновенный <strong>Swap</strong> (бирюзовое кольцо).<br/>
+              <strong>Великий Синтез (<code>VI + VI → VII</code>, <code>64×</code>):</strong> любые два Архивладыки <code>Rank VI</code> сливаются в одного из <strong>15 Титанов VII</strong> (<code>5</code> Абсолютов при <code>A+A</code>, <code>10</code> Супер-Гибридов при <code>A+B</code>). Ритуал длится <code>1.65с</code> (слоу-мо <code>0.55с</code> при <code>0.25×</code>), отталкивает врагов на <code>55px</code> и оглушает на <code>0.8с</code>.
             </p>
           </div>
           <div class="card">
-            <h4>Фаза 2 · Возвышение вида (II → III → IV, 2 шт.)</h4>
+            <h4>Алтарь Призыва (Ур. 1 → 2 → 3)</h4>
             <p style="margin:0;">
-              Начиная с II ранга вид зафиксирован. <strong>Никаких кросс-мержей!</strong> <code>Паровой II + Паровой II → Паровой III</code>, <code>Паровой III + Паровой III → Паровой IV</code>. Несовместимые драконы при перетаскивании меняются местами (бирюзовое кольцо).
+              <strong>Ур. 1 (Старт):</strong> <code>100% R1</code> · Зеркало <code>R2</code>.<br/>
+              <strong>Ур. 2 (<code>160</code> <span class="coin"></span>):</strong> <em>Волна Возвышения</em> мгновенно растит всех <code>R1 → R2</code> на 14 слотах! Ролл: <code>80% R2 / 20% R3</code> · Зеркало <code>R3</code>.<br/>
+              <strong>Ур. 3 (<code>320</code> <span class="coin"></span>):</strong> <em>Волна Возвышения</em> растит всех <code>R2 → R3</code>! На поле остаются лишь 4 соло-ранга (<code>III..VI</code>). Ролл: <code>75% R3 / 25% R4</code> · Зеркало <code>R4</code> (чётный цикл Lv.3 / кратный 12 → <code>R5</code>).<br/>
+              Кнопка Алтаря живёт в <code>releaseBtnRect</code> справа внизу, когда юнит не выбран!
             </p>
           </div>
           <div class="card">
-            <h4>Осознанный UX без «каши»</h4>
+            <h4>UX нулевого усилия (0.1с)</h4>
             <p style="margin:0;">
-              При перетаскивании <code>Fire</code> на <code>Fire</code> без 3-го <code>Fire</code> игра <strong>не</strong> варит случайного гибрида, а открывает режим <strong>2/3 Выбор катализатора</strong> с подписями над доступными 3-ми стихиями. Цвета слотов: <strong>Золотой</strong> (Моно/Возвышение), <strong>Двухцветный</strong> (Гибрид), <strong>Янтарный</strong> (Выбор 2/3), <strong>Бирюзовый</strong> (Swap), <strong>Зелёный</strong> (Свободно).
+              <strong>Focus-Dimming 35%:</strong> при касании/драге дракона <code>R1–R6</code> несовместимые юниты тускнеют (<code>alpha 0.62</code> / <code>-35%</code> тинт), а пары сияют с магнитными нитями и капсулами превью.<br/>
+              <strong>Синхронный блик (2.5с):</strong> в покое каждые 2.5с готовые пары вспыхивают на постаментах.<br/>
+              <strong>⚡ СЛИЯНИЕ ×2:</strong> одним тапом сливает лучшую пару (оставляя юнит на боевом посту и забирая близнеца с поляны).
             </p>
           </div>
         </div>
 
-        <h3>Существующие рецепты Rank II (5 Моно `3×A` + 10 Гибридов `2×A + 1×B`)</h3>
+        <h3>Система визуальной читаемости «3 Возраста × ★/★★» + Rank VII</h3>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Дракон II</th><th>Рецепт (×3)</th><th>Роль / Радиус</th><th>Боевая способность</th></tr>
+              <tr><th>Ранг и вес</th><th>Возраст и спрайт</th><th>Постамент и знак спереди</th><th>Орбитали, Корона и размер <code>cellH</code></th></tr>
             </thead>
             <tbody>
-              <tr><td><strong>Огненный Дракон</strong></td><td>3× Fire</td><td>Ближний AoE (325)</td><td>Огненное дыхание 85 AoE + поджог 18 ур/с</td></tr>
-              <tr><td><strong>Ледяной Дракон</strong></td><td>3× Water</td><td>Контроль (315)</td><td>Ледяная буря 65 AoE, -50% скорости, 35% заморозка</td></tr>
-              <tr><td><strong>Изумрудный Дракон</strong></td><td>3× Nature</td><td>Средний DoT (385)</td><td>3 шипа (55×3), яд 16 ур/с, +1 HP замка каждые 12 залпов</td></tr>
-              <tr><td><strong>Сияющий Дракон</strong></td><td>3× Light</td><td>Дальний / Саппорт (465)</td><td>Цепная молния по 5 целям + аура ускорения +15% соседям</td></tr>
-              <tr><td><strong>Дракон Бездны</strong></td><td>3× Dark</td><td>Снайпер-антитанк (445)</td><td>Сфера 145 ур., 100% пробитие брони, ×2.0 по боссам</td></tr>
-              <tr><td><strong>Паровой Дракон</strong></td><td>2× Fire + 1× Water</td><td>Прорыв брони (325)</td><td>Гейзер 78 AoE: -40% скорости + ожог, +30% по броне</td></tr>
-              <tr><td><strong>Дракон Дикого Огня</strong></td><td>2× Fire + 1× Nature</td><td>Взрыв толпы (370)</td><td>Споры 72 AoE (ожог + яд), смерть врага взрывает соседей (50 ур.)</td></tr>
-              <tr><td><strong>Солнечный Феникс</strong></td><td>2× Fire + 1× Light</td><td>Дальний AoE (460)</td><td>Цепная вспышка на 3 цели (90 ур.) со взрывом в каждой точке</td></tr>
-              <tr><td><strong>Теневое Пламя</strong></td><td>2× Fire + 1× Dark</td><td>Зональный босс-киллер (390)</td><td>125 ур. сквозь броню (×1.8 боссам) + горящая лужа на 2.5с</td></tr>
-              <tr><td><strong>Дракон Лагуны</strong></td><td>2× Water + 1× Nature</td><td>Контроль + Лечение (325)</td><td>Вихрь 68 AoE (-45% скорости, яд) + лечение замка каждые 10 атак</td></tr>
-              <tr><td><strong>Призматический</strong></td><td>2× Water + 1× Light</td><td>Массовый стан (455)</td><td>Ледяная молния по 4 целям со 100% заморозкой на 0.9с</td></tr>
-              <tr><td><strong>Глубинный Дракон</strong></td><td>2× Water + 1× Dark</td><td>Воронка-стяжка (330)</td><td>95 AoE, -55% скорости, отбрасывание назад, 50% игнор брони</td></tr>
-              <tr><td><strong>Солнечное Цветение</strong></td><td>2× Nature + 1× Light</td><td>Скоростная аура (395)</td><td>Быстрые лучи (0.65с) + аура ускорения +20% всем соседям</td></tr>
-              <tr><td><strong>Сумрачные Тернии</strong></td><td>2× Nature + 1× Dark</td><td>Добиватель (390)</td><td>Шипы 98 ур. сквозь броню; яд бьёт ×2 по целям с HP &lt; 50%</td></tr>
-              <tr><td><strong>Дракон Затмения</strong></td><td>2× Light + 1× Dark</td><td>Топ-DPS (490)</td><td>Астральная цепь (4 цели, 115 ур.), 100% пробитие, 25% крит ×2.0</td></tr>
+              <tr><td><strong>Rank I</strong> (<code>1×</code>)</td><td>Возраст 1 · Малыш (<code>dragon_&lt;el&gt;_anim_4x3.webp</code>)</td><td>Тёмный Камень · <strong>★</strong></td><td>Нет орбиталей · <code>154px</code></td></tr>
+              <tr><td><strong>Rank II</strong> (<code>2×</code>)</td><td>Возраст 1 · Малыш (<code>dragon_&lt;el&gt;_anim_4x3.webp</code>)</td><td>Тёмный Камень + цветной ободок · <strong>★★</strong></td><td>Нет орбиталей · <code>172px</code></td></tr>
+              <tr><td><strong>Rank III</strong> (<code>4×</code>)</td><td>Возраст 2 · Крылатый Страж (<code>t2_&lt;el&gt;_anim_6x3.webp</code>)</td><td>Светлое Серебро (восьмиугольник) · <strong>◆</strong></td><td>Лёгкое свечение крыльев · <code>196px</code></td></tr>
+              <tr><td><strong>Rank IV</strong> (<code>8×</code>)</td><td>Возраст 2 · Крылатый Страж (<code>t2_&lt;el&gt;_anim_6x3.webp</code>)</td><td>Светлое Серебро + двойное рунное кольцо · <strong>◆◆</strong></td><td>Контрастное свечение стихии · <code>212px</code></td></tr>
+              <tr><td><strong>Rank V</strong> (<code>16×</code>)</td><td>Возраст 3 · Старейшина (<code>t2_&lt;el&gt;_anim_6x3.webp</code>)</td><td>Золотой Алтарь (<code>1.18×</code>) · <strong>★</strong> (золото)</td><td><code>2</code> Y-сортированных 3D-кристалла · <code>226px</code></td></tr>
+              <tr><td><strong>Rank VI</strong> (<code>32×</code>)</td><td>Возраст 3 · Архивладыка (<code>t2_&lt;el&gt;_anim_6x3.webp</code>)</td><td>Золотое Святилище (<code>1.30×</code>) + радужное кольцо · <strong>👑</strong></td><td>Парящая Золотая Корона + <code>3</code> 3D-осколка · <code>240px</code></td></tr>
+              <tr><td><strong>Rank VII</strong> (<code>64×</code>)</td><td>Финал · Титан VII (<code>merges/merge_&lt;A&gt;_&lt;B&gt;_6x3.webp</code> для гибридов)</td><td>Двухцветный / Астральный Алтарь (<code>1.44×</code>) · <strong>✦ MAX</strong></td><td>Крылатая Астролябия (Абсолюты) + <code>4</code> кристалла + дуга Ульты · <code>262px</code></td></tr>
             </tbody>
           </table>
         </div>
 
-        <h3 style="margin-top: 22px;">Фаза 2: Строгое видовое возвышение Rank III и Rank IV (2× одного вида)</h3>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Переход</th><th>Рецепт (строго 2×)</th><th>Усиление характеристик</th><th>Новая боевая способность</th></tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>Rank II → Rank III</strong><br/><em>(Старейшина)</em></td>
-                <td><code>2× Одинаковый вид II</code><br/>(6× R1-эквивалент; у Моно-Владыки аура +30%)</td>
-                <td><strong>×1.95</strong> урона II ранга, <strong>-10%</strong> КД (<strong>2.17×</strong> базового DPS), <strong>+12%</strong> радиуса, <strong>+1</strong> цель цепи</td>
-                <td><strong>Залп Старейшины:</strong> каждый 6-й выстрел наносит ×1.45 усиленный взрыв по площади.</td>
-              </tr>
-              <tr>
-                <td><strong>Rank III → Rank IV</strong><br/><em>(Древний Владыка)</em></td>
-                <td><code>2× Одинаковый вид III</code><br/>(12× R1-эквивалент; у Моно-Владыки аура +45%)</td>
-                <td><strong>×3.85</strong> урона II ранга, <strong>-18%</strong> КД (<strong>4.70×</strong> базового DPS), <strong>+22%</strong> радиуса, <strong>+2</strong> цели цепи, <strong>+10%</strong> аура ускорения</td>
-                <td><strong>Катаклизм Владыки:</strong> каждый 5-й выстрел обрушивает ультимативный стихийный разряд (×1.65 урона + ударная волна).</td>
-              </tr>
-            </tbody>
-          </table>
+        <h3 style="margin-top: 24px;">Соло-прогрессия стихий (Ranks I–VI: Таланты V и Ауры/Ульты VI)</h3>
+        <div class="tabs" id="soloTabs">
+          <button class="tab active" onclick="selectSoloTab('fire', this)">🔥 Огонь</button>
+          <button class="tab" onclick="selectSoloTab('water', this)">❄️ Вода / Лёд</button>
+          <button class="tab" onclick="selectSoloTab('nature', this)">🌿 Природа / Яд</button>
+          <button class="tab" onclick="selectSoloTab('light', this)">⚡ Свет / Молния</button>
+          <button class="tab" onclick="selectSoloTab('dark', this)">🌑 Тьма / Бездна</button>
+        </div>
+        <div class="table-wrap" id="soloTableWrap"></div>
+
+        <h3 style="margin-top: 24px;">Пять полевых кросс-стихийных реакций на дороге (Ranks I–VII)</h3>
+        <div class="grid-3">
+          <div class="card">
+            <h4>🔥+❄️ Термошок</h4>
+            <p style="margin:0;">Удар Огня по замедленной/замороженной цели даёт <strong>+35% урона</strong>; если цель заморожена — взрыв осколков <code>95px</code> на <code>50%</code> урона выстрела, снимает заморозку, сохраняя замедление.</p>
+          </div>
+          <div class="card">
+            <h4>❄️+⚡ Сверхпроводимость</h4>
+            <p style="margin:0;">Удар Света по охлаждённой/замороженной цели даёт <strong>+2 цели цепи</strong>, а радиус скачка расширяется с <code>260px</code> до <code>360px</code>.</p>
+          </div>
+          <div class="card">
+            <h4>🌿+🔥 Взрыв Спор</h4>
+            <p style="margin:0;">Смерть врага под Ожогом и Ядом вызывает AoE-детонацию <code>120px</code> на <code>40 + 25×ранг ожога</code> урона и накладывает <code>1</code> стак яда всем задетым соседям.</p>
+          </div>
+          <div class="card">
+            <h4>🌑+⚡❄️ Раскол Бездны</h4>
+            <p style="margin:0;"><code>Метка Бездны</code> + <code>Шок</code> или <code>Заморозка</code> активирует <em>Раскол</em> на <code>4.0с</code> (<strong>+25%</strong> входящего урона от <strong>всех</strong> атак).</p>
+          </div>
+          <div class="card">
+            <h4>🌿+🌑 Гнилостный Распад</h4>
+            <p style="margin:0;">Удар Тьмы по отравленному врагу мгновенно наносит бурст <strong><code>2.0 × poisonDps × стаки</code></strong> без снятия яда.</p>
+          </div>
         </div>
 
-        <h3 style="margin-top: 22px;">Тактика Tower Defense: комбо стихий и контр-пики врагов</h3>
-        <div class="grid-2">
-          <div class="card">
-            <h4>Кросс-стихийные боевые комбо</h4>
-            <ul style="margin:0; padding-left: 18px;">
-              <li><strong>Термошок (+35%):</strong> атака стихией <em>Fire</em> по замороженным или замедленным врагам наносит +35% взрывного урона.</li>
-              <li><strong>Взрыв спор:</strong> враг под эффектами <em>Fire + Poison</em> при гибели детонирует на 50 AoE-урона.</li>
-              <li><strong>Казнь Бездны (+25%):</strong> атаки <em>Dark</em> по горящим/замороженным целям в броне наносят +25% урона.</li>
-            </ul>
-          </div>
-          <div class="card">
-            <h4>Противники и контр-стратегии</h4>
-            <ul style="margin:0; padding-left: 18px;">
-              <li><strong>Slime (Орда):</strong> слаб к Огню (+25%), контрится AoE на внутренних S-изгибах.</li>
-              <li><strong>Imp (Быстрый):</strong> слаб к Воде и Свету (+25%), контрится Заморозкой и Цепями.</li>
-              <li><strong>Shield Knight (40% брони):</strong> контрится <em>Dark</em>, <em>Steam</em> (+30% по броне) и <em>Eclipse</em>.</li>
-              <li><strong>Stone / Magma Golem (Боссы):</strong> периодически оглушают ближайший пост на 1.1с; контрятся <em>Shadowflame</em> и <em>Dark</em>.</li>
-            </ul>
-          </div>
+        <h3 style="margin-top: 24px;">Интерактивная Матрица Кодекса 5 × 5: 15 Титанов Супер-Фазы VII (64×)</h3>
+        <p style="color: var(--muted); margin-top: -6px;">
+          Нажмите на любую ячейку матрицы: диагональ (<code>A VI + A VI</code>) — <strong>5 Первородных Абсолютов VII</strong>,
+          остальные ячейки (<code>A VI + B VI</code>) — <strong>10 Супер-Гибридов VII</strong> (первое открытие в бою даёт <strong>+30 <span class="coin"></span></strong>).
+        </p>
+        <div class="table-wrap">
+          <div class="matrix-5x5" id="titanMatrix"></div>
         </div>
+        <div class="titan-detail-box" id="titanDetailBox"></div>
       </section>
 
       <section id="economy">
-        <h2>6. Экономика и баланс: анализ Модели A vs Модели B</h2>
+        <h2>6. Экономика, Interest, 18 волн и Режимы (Casual vs Hard Mode)</h2>
         <div class="grid-2">
           <div class="card winner">
-            <span class="badge">ВЫБРАНА · Модель A</span>
-            <h3>Платный призыв (<span class="coin"></span>), бесплатный Merge</h3>
-            <p>
-              Игрок получает золото за каждого убитого врага (`8–160` <span class="coin"></span>), завершение волны (`25 + 8×волна`)
-              и пассивный приток (`2` <span class="coin"></span>/сек), тратя его только на <strong>SUMMON</strong> (`25` <span class="coin"></span> базовая, `+5` за каждые 3 призыва, потолок `60` <span class="coin"></span>).
-              <strong>Почему это лучше:</strong> каждое слияние остаётся бесплатной наградой и не наказывает за сбор 3 существ!
-            </p>
+            <span class="badge">ЭКОНОМИКА GDD v3.1 · Модель A</span>
+            <h3>Платный призыв, бесплатный 2-Merge и Казна Interest</h3>
+            <ul style="margin:0; padding-left: 18px;">
+              <li><strong>Старт:</strong> <code>120</code> <span class="coin"></span> + стартовый <code>fire Rank I</code> на слоте 4 + пассивный приток <code>1.5</code> <span class="coin"></span>/сек.</li>
+              <li><strong>SUMMON:</strong> <code>25</code> <span class="coin"></span> база, <code>+5</code> за каждые 4 призыва (потолок <code>55</code> Casual / <code>65</code> Hard / <code>80</code> при инфляции). Мешок: <code>10-Card Pair Bag</code> + <code>Board-Fullness Pity</code> при <code>≥ 11/14</code> слотах.</li>
+              <li><strong>Interest (4 сундука у ворот):</strong> пороги <code>100 / 200 / 300 / 450</code> <span class="coin"></span>; в конце волны до Clear Bonus приносит <code>+10%</code> золота (до <strong>+45 <span class="coin"></span></strong>) со звоном <code>playInterestChime</code>.</li>
+              <li><strong>Бонусы:</strong> <code>Clear Bonus = 24 + 6×волна</code> · Телеграф <code>▶ СЕЙЧАС +15</code> <span class="coin"></span> · Босс-трофеи: В6 (Зеркальное яйцо <code>R3 ◆</code>), В12 (<code>R4 ◆◆</code>), В15 (<code>R5 ★</code>) · Возврат <code>Отпустить</code>: <code>65%</code> (Casual) / <code>60%</code> (Hard) · Кодекс: <code>+30</code> <span class="coin"></span>.</li>
+            </ul>
           </div>
           <div class="card">
-            <span class="badge">Отклонена · Модель B</span>
-            <h3>Бесплатный призыв по таймеру, платный Merge</h3>
-            <p>
-              Если призыв бесплатный по КД, а Merge платный, поле быстро забивается слабыми дракончиками I ранга,
-              у игрока нет денег на их слияние, возникает ощущение «тупика без действий» и пропадает азарт от нажатия кнопки SUMMON.
-            </p>
+            <span class="badge">3 АКТА · 18 ВОЛН (WAVES_18)</span>
+            <h3>Прогрессия волн и контр-пики врагов</h3>
+            <ul style="margin:0; padding-left: 18px;">
+              <li><strong>Акт I (В1–В6):</strong> <em>Slime</em> (уязвим к Fire <code>+25%</code>), <em>Imp</em> (уязвим к Water/Light <code>+25%</code>), <em>Shield Knight</em> (<code>40%</code> броня). На <strong>В6</strong>: 👑 Каменный Голем (трофей <code>Rank 3</code>).</li>
+              <li><strong>Акт II (В7–В12):</strong> рост темпа орды; в Hard с <strong>В7</strong> появляются элементальные щиты. На <strong>В12</strong>: 💀 Магма-Голем (трофей <code>Rank 4</code>).</li>
+              <li><strong>Акт III (В13–В18):</strong> двойные Големы; на <strong>В15</strong> 👑 Парные Древние Големы (трофей <code>Rank 5</code>); на <strong>В18</strong> 🔥 <em>Колосс Расколотого Ядра</em> (<code>magma_golem 24.0×</code> + 2 <code>stone_golem 10.5×</code>).</li>
+            </ul>
           </div>
         </div>
-        <p style="margin-top: 14px;">
-          <strong>Стартовый баланс и защита от тупиков:</strong> старт `125` <span class="coin"></span> (5 мгновенных призывов) + 1 стартовый Огненный дракончик;
-          чистый синтез `3×A` даёт <strong>+15 <span class="coin"></span></strong> («Чистый резонанс»); кнопка <strong>ОТПУСТИТЬ</strong> возвращает ровно <strong>60%</strong> реально вложенного золота (`1 / 3 / 6 / 12` по числу призывов); при `0` драконах срабатывает бесплатный <strong>Дар Замка</strong>; при полном поле `14/14` без слияний активируется <strong>Трансмутация</strong>.
-        </p>
+
+        <div class="grid-2" style="margin-top: 18px;">
+          <div class="card">
+            <span class="badge">🌟 Хроники Долины (Casual)</span>
+            <h3>Классический стратегический темп</h3>
+            <ul style="margin:0; padding-left: 18px;">
+              <li><strong>Замок:</strong> <code>20 HP</code>, классические HP и скорость врагов.</li>
+              <li><strong>Призыв:</strong> Зеркальное Яйцо каждые <code>5</code> призывов, кап цены <code>55</code> <span class="coin"></span>, возврат <code>65%</code>.</li>
+              <li><strong>Прогресс:</strong> отдельный учёт <code>bestWaveCasual</code> и <code>victoriesCasual</code> в <code>SaveDataV3</code>, Инспектор с <code>totalDamageDealt</code> и панель <strong>Топ-3 MVP</strong>.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="badge">🔥 Испытание Архимага (Hard Mode)</span>
+            <h3>Тактический режим высокого мастерства</h3>
+            <ul style="margin:0; padding-left: 18px;">
+              <li><strong>Базовые модификаторы:</strong> <code>15 HP</code> замка, враги <code>1.45× HP</code> и <code>1.12×</code> скорости, Зеркало каждые <code>6</code> призывов, кап цены <code>65</code> <span class="coin"></span>, возврат <code>60%</code>.</li>
+              <li><strong>Телеграф Босса (1.5с):</strong> каждые <code>7.0с</code> на топ-DPS пост в <code>380px</code>. Удар → стан <code>4.0с</code> + трещина <code>6.0с</code> (<code>-30% AS</code>); увод через Swap → <strong>УКЛОНЕНИЕ! +150</strong>.</li>
+              <li><strong>Элементальные щиты (В7+) и Командиры (В4+):</strong> щит <code>0.35× maxHp</code> (80% резист к своей стихии, мгновенный раскол контр-стихией: <code>fire←water</code>, <code>water←fire|light</code>, <code>dark←light|nature</code>); командиры с аурой <code>haste +30%</code> / <code>regen 4%/с</code>.</li>
+              <li><strong>3 Мутатора (после 1-й победы Hard):</strong> <code>fragile_gate</code> (<code>1 HP</code>, <code>×1.25</code>), <code>mana_inflation</code> (шаг 3 до <code>80</code> <span class="coin"></span>, <code>×1.20</code>), <code>twin_eclipse</code> (двойные боссы на В6/В12/В18, <code>×1.30</code>). Ранг <strong>S/A/B/C</strong> по формуле счёта.</li>
+            </ul>
+          </div>
+        </div>
       </section>
 
       <section id="comparison">
-        <h2>7. Сравнительный анализ по 10 критериям и стресс-тест</h2>
+        <h2>7. Сравнительный анализ и решение 4 проблем 14 слотов</h2>
         <div class="table-wrap">
           <table>
             <thead>
@@ -607,14 +696,14 @@
               </tr>
             </thead>
             <tbody>
-              <tr><td>Простота освоения</td><td>8.0 / 10</td><td>9.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-              <tr><td>Удобство мобильного управления</td><td>7.5 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-              <tr><td>Стратегическая глубина</td><td>9.0 / 10</td><td>8.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-              <tr><td>Динамичность</td><td>8.5 / 10</td><td>8.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-              <tr><td>Визуальная привлекательность</td><td>8.5 / 10</td><td>8.5 / 10</td><td><strong>10.0 / 10</strong></td></tr>
-              <tr><td>Удовлетворение от Merge</td><td>7.5 / 10</td><td>9.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Простота освоения (<code>2-Merge 1+1</code>)</td><td>8.0 / 10</td><td>9.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Удобство мобильного управления (<code>Focus-Dim</code>)</td><td>7.5 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Стратегическая глубина (Алтарь + Увод от босса)</td><td>9.0 / 10</td><td>8.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Динамичность (<code>18</code> волн, <code>Interest</code>)</td><td>8.5 / 10</td><td>8.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Визуальная читаемость («3 Возраста × ★/★★»)</td><td>8.5 / 10</td><td>8.5 / 10</td><td><strong>10.0 / 10</strong></td></tr>
+              <tr><td>Удовлетворение от эволюции (<code>Rank VII</code>)</td><td>7.5 / 10</td><td>9.0 / 10</td><td><strong>9.5 / 10</strong></td></tr>
               <tr><td>Значимость Tower Defense</td><td>10.0 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
-              <tr><td>Потенциал повторного прохождения</td><td>8.5 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
+              <tr><td>Потенциал реиграбельности (<code>Hard</code> + Мутаторы)</td><td>8.5 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
               <tr><td>Виральный потенциал</td><td>8.0 / 10</td><td>8.5 / 10</td><td><strong>9.5 / 10</strong></td></tr>
               <tr><td>Сложность технической реализации</td><td>8.0 / 10</td><td>7.0 / 10</td><td><strong>8.5 / 10</strong></td></tr>
               <tr><th>ИТОГО</th><th>83.5 / 100</th><th>84.5 / 100</th><th><strong>94.5 / 100 · ПОБЕДИТЕЛЬ</strong></th></tr>
@@ -622,23 +711,23 @@
           </table>
         </div>
 
-        <h3 style="margin-top: 22px;">Решение 4 критических проблем Merge TD на 14 слотах</h3>
+        <h3 style="margin-top: 22px;">Как GDD v3.1 решает 4 критические проблемы Merge TD на 14 слотах</h3>
         <div class="grid-2">
           <div class="card">
             <h4>1. Неудачный рандом призыва</h4>
-            <p style="margin:0;">По принципу Дирихле среди 6 дракончиков I ранга (5 стихий) всегда есть пара для Фазы 1; <strong>15-карточный мешок (3×5 стихий)</strong> позволяет собирать чистые `3×A`, а <strong>Smart Pity</strong> при ≥10 слотах гарантирует недостающий элемент.</p>
+            <p style="margin:0;"><strong>10-Card Pair Bag</strong> (2 копии каждой из 5 стихий) гарантирует быструю сборку пар <code>1+1</code>, а <strong>Board-Fullness Pity</strong> при <code>≥ 11/14</code> слотах выдаёт стихию непарного стража минимального ранга.</p>
           </div>
           <div class="card">
-            <h4>2. Комбинаторика 14 слотов и 15 видов</h4>
-            <p style="margin:0;">При `2×` видовом возвышении в Фазе 2 сборка пары II ранга занимает лишь 3–4 гнезда поляны из 6, не мешая 8 боевым постам. При 14/14 без ходов игрок может <strong>Отпустить (+60% <span class="coin"></span>)</strong> или нажать <strong>Трансмутацию</strong>.</p>
+            <h4>2. Затор от 6 соло-ступеней на 14 слотах</h4>
+            <p style="margin:0;"><strong>Алтарь Призыва Ур. 1→3</strong> с «Волной Возвышения» отсекает устаревшие младшие ранги (на Ур. 3 крутятся лишь 4 ранга <code>III..VI</code>), а при <code>14/14</code> без ходов срабатывает кнопка <strong>✨ ТРАНСМУТАЦИЯ</strong>.</p>
           </div>
           <div class="card">
             <h4>3. Экономический тупик</h4>
-            <p style="margin:0;">Пассивный доход `2` <span class="coin"></span>/с, точный 60% кэшбэк от реально вложенного золота, `+15` <span class="coin"></span> за чистый синтез и бесплатный <strong>Дар Замка</strong> делают софтлок математически невозможным.</p>
+            <p style="margin:0;">Пассивный доход <code>1.5</code> <span class="coin"></span>/с, <code>Interest</code> (до <code>+45</code> <span class="coin"></span>), кэшбэк <code>65% / 60%</code> при нажатии <strong>ОТПУСТИТЬ</strong>, <code>+30</code> <span class="coin"></span> за нового Титана и бесплатный <strong>ДАР ЗАМКА!</strong> при 0 драконах исключают софтлок.</p>
           </div>
           <div class="card">
-            <h4>4. Темп эволюции `3 → 2 → 2` (1/3/6/12 R1)</h4>
-            <p style="margin:0;">Каждый 6-й призыв даёт <strong>Зеркальное Благословенное яйцо II</strong>, а победа над Каменным Големом (5/8 волны) роняет <strong>Трофей-дубликат II</strong> — они копируют непарный вид II/III ранга на поле, ускоряя выход в Rank III/IV.</p>
+            <h4>4. Темп выхода в ✦ Титана VII (64×)</h4>
+            <p style="margin:0;">Скалируемый <strong>Зеркальный Призыв</strong> (до <code>R4/R5</code> на Алтаре III), <strong>Босс-Трофеи</strong> (В6 <code>R3</code>, В12 <code>R4</code>, В15 <code>R5</code>) и свободный синтез <strong>любых</strong> <code>VI + VI → VII</code> делают сборку 1–2 Титанов к 18-й волне естественной и зрелищной.</p>
           </div>
         </div>
       </section>
@@ -662,12 +751,236 @@
 
     <script>
       function filterMockups(concept, btn) {
-        document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+        const tabsEl = btn.closest('.tabs');
+        if (tabsEl) {
+          tabsEl.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+        }
         btn.classList.add('active');
         document.querySelectorAll('.mockup-card').forEach((card) => {
           card.style.display = concept === 'all' || card.dataset.concept === concept ? 'block' : 'none';
         });
       }
+
+      const SOLO_DATA = {
+        fire: [
+          ['Rank I ★ (1×)', 'Огненный Малыш', 'dmg 30 · cd 1.05с · R 310', 'Огненный шар 80px AoE + ожог 6 DPS (2.0с)'],
+          ['Rank II ★★ (2×)', 'Огненный Искровик', 'dmg 54 · cd 1.00с · R 320', 'Усиленный шар 100px AoE + ожог 12 DPS (2.5с)'],
+          ['Rank III ◆ (4×)', 'Пламенный Страж', 'dmg 96 · cd 0.94с · R 335', 'Конус огня (beam_fire) 125px AoE + ожог 22 DPS (3.0с)'],
+          ['Rank IV ◆◆ (8×)', 'Багровый Дрейк', 'dmg 185 · cd 0.88с · R 350', 'Мощный поток пламени 140px AoE + ожог 38 DPS (3.2с)'],
+          ['Rank V ★ (16×)', 'Старейшина Пламени', 'dmg 360 · cd 0.84с · R 368', '150 AoE, 62 DPS. Талант «Выжженная тропа»: каждый 4-й залп создаёт лужу (r:95, 2.4с, 75 DPS)'],
+          ['Rank VI 👑 (32×)', 'Архивладыка Пламени', 'dmg 710 · cd 0.78с · R 390', 'Аура: +25% fire. Ульта (5-й): Метеорный Катаклизм (×1.75 ур., 190px AoE + детонация Горения)'],
+        ],
+        water: [
+          ['Rank I ★ (1×)', 'Ледяной Малыш', 'dmg 22 · cd 0.95с · R 305', 'Водная капля 65px AoE + замедление 28% (2.0с)'],
+          ['Rank II ★★ (2×)', 'Водный Всплеск', 'dmg 40 · cd 0.92с · R 315', 'Холодный всплеск 85px AoE + замедление 36% (2.4с)'],
+          ['Rank III ◆ (4×)', 'Морозный Страж', 'dmg 74 · cd 0.88с · R 330', 'Поток холода (beam_frost) 120px AoE + замедление 45% (2.6с)'],
+          ['Rank IV ◆◆ (8×)', 'Ледниковый Дрейк', 'dmg 142 · cd 0.84с · R 348', 'Морозный шквал 132px AoE + замедление 50% (2.8с)'],
+          ['Rank V ★ (16×)', 'Старейшина Зимы', 'dmg 275 · cd 0.80с · R 368', '145 AoE, 54% slow. Талант «Кристаллизация»: каждый 3-й хит → заморозка 0.95с + хрупкость +25% (2.6с)'],
+          ['Rank VI 👑 (32×)', 'Архивладыка Глубин', 'dmg 540 · cd 0.75с · R 390', 'Аура: +25% water и +20% длит. контроля. Ульта (5-й): Абсолютный Ноль (225px, 1.4с freeze / боссам 60% slow + brittle 3.2с)'],
+        ],
+        nature: [
+          ['Rank I ★ (1×)', 'Изумрудный Малыш', 'dmg 19 · cd 0.72с · R 365', '1 шип, яд 8 DPS (3.0с, до 3 стаков) + 1 HP замку при вылуплении'],
+          ['Rank II ★★ (2×)', 'Шипастый Страж', 'dmg 35 · cd 0.70с · R 375', 'Крупный ядовитый шип, яд 15 DPS (3.2с)'],
+          ['Rank III ◆ (4×)', 'Крылатый Древень', 'dmg 38×2 · cd 0.68с · R 395', 'Залп по 2 целям (multi_thorn), яд 24 DPS (3.5с)'],
+          ['Rank IV ◆◆ (8×)', 'Хранитель Рощи', 'dmg 56×3 · cd 0.66с · R 412', 'Залп по 3 целям, яд 38 DPS (3.8с)'],
+          ['Rank V ★ (16×)', 'Старейшина Леса', 'dmg 108×3 · cd 0.64с · R 430', '65 DPS, +1 HP каждые 12 залпов. Талант «Корни»: при 3 стаках яда обездвиживает на 0.80с (КД 4.0с)'],
+          ['Rank VI 👑 (32×)', 'Архивладыка Природы', 'dmg 165×4 · cd 0.60с · R 450', 'Аура: +25% nature, тики яда 100% чистые; +1 HP / 10 залпов. Ульта (6-й): Цветение Жизни (6 целей ×1.5, корни 1.15с, +1 HP)'],
+        ],
+        light: [
+          ['Rank I ★ (1×)', 'Искра Рассвета', 'dmg 22 · cd 0.96с · R 430', 'Цепная молния по 2 целям (×0.75 вторая цель)'],
+          ['Rank II ★★ (2×)', 'Сияющий Искровик', 'dmg 38 · cd 0.92с · R 442', 'Цепная молния по 3 целям (×0.80 за скачок)'],
+          ['Rank III ◆ (4×)', 'Грозовой Страж', 'dmg 68 · cd 0.88с · R 460', 'Цепь по 4 целям (×0.85) + Шок 1.8с (+15% крит по цели)'],
+          ['Rank IV ◆◆ (8×)', 'Небесный Архонт', 'dmg 126 · cd 0.84с · R 478', 'Цепь по 5 целям + Шок 2.2с'],
+          ['Rank V ★ (16×)', 'Старейшина Зенита', 'dmg 240 · cd 0.80с · R 498', 'Цепь по 6 целям. Талант «Резонанс Света»: +15% скорости атаки соседям (<= 345px)'],
+          ['Rank VI 👑 (32×)', 'Архивладыка Света', 'dmg 465 · cd 0.74с · R 520', 'Цепь 7, соседям +25% AS, Аура +25% light. Ульта (5-й): Небесный Суд (стан лидера 1.0с + 100% урон по всем 7 целям)'],
+        ],
+        dark: [
+          ['Rank I ★ (1×)', 'Тень Бездны', 'dmg 44 · cd 1.22с · R 415', '50% игнор брони, ×1.35 по боссам'],
+          ['Rank II ★★ (2×)', 'Сумрачный Охотник', 'dmg 82 · cd 1.16с · R 428', '75% игнор брони, ×1.45 по боссам'],
+          ['Rank III ◆ (4×)', 'Страж Бездны', 'dmg 158 · cd 1.10с · R 445', 'dark_orb 100% игнор, ×1.55 боссам + Метка Бездны (3.5с, копит 15% входящего урона)'],
+          ['Rank IV ◆◆ (8×)', 'Каратель Пустоты', 'dmg 310 · cd 1.04с · R 462', '100% игнор брони, ×1.70 по боссам + Метка Бездны'],
+          ['Rank V ★ (16×)', 'Старейшина Пустоты', 'dmg 610 · cd 0.98с · R 480', '×1.85 боссам. Талант «Приговор»: по целям <30% HP крит ×1.6 + взрыв накопленной Метки Бездны'],
+          ['Rank VI 👑 (32×)', 'Архивладыка Бездны', 'dmg 1200 · cd 0.92с · R 500', 'Аура: +25% dark и +20% пробития всем на дороге. Ульта (5-й): Разлом Сингулярности (145px, откат 42px + ×2.0 чистого ур.)'],
+        ],
+      };
+
+      function selectSoloTab(el, btn) {
+        if (btn) {
+          btn.closest('.tabs').querySelectorAll('.tab').forEach((t) => t.classList.remove('active'));
+          btn.classList.add('active');
+        }
+        const rows = SOLO_DATA[el] || SOLO_DATA.fire;
+        const wrap = document.getElementById('soloTableWrap');
+        wrap.innerHTML =
+          '<table><thead><tr><th>Ранг</th><th>Имя</th><th>Параметры</th><th>Способности, Талант V, Аура и Ульта VI</th></tr></thead><tbody>' +
+          rows
+            .map(
+              ([r, n, s, d]) =>
+                '<tr><td><strong>' + r + '</strong></td><td>' + n + '</td><td><code>' + s + '</code></td><td>' + d + '</td></tr>'
+            )
+            .join('') +
+          '</tbody></table>';
+      }
+      selectSoloTab('fire', document.querySelector('#soloTabs .tab'));
+
+      const ELEMENTS = ['fire', 'water', 'nature', 'light', 'dark'];
+      const EL_RU = { fire: '🔥 Fire', water: '❄️ Water', nature: '🌿 Nature', light: '⚡ Light', dark: '🌑 Dark' };
+      const EL_CSS = { fire: 'var(--fire)', water: 'var(--water)', nature: 'var(--nature)', light: 'var(--light)', dark: 'var(--dark)' };
+
+      const TITANS = {
+        fire_fire: {
+          name: 'Игнис, Абсолют Пламени VII',
+          short: 'Игнис VII',
+          abs: true,
+          stats: 'dmg 1650 · cd 0.72с · R 440 · 180 AoE · burn 185 DPS',
+          desc: 'Домен (+50% fire): все враги на дороге постоянно тлеют (40 DPS). Ульта (5-й): 3 метеора по 1800 AoE + лавовые кратеры (3.5с, 140 DPS).',
+        },
+        water_water: {
+          name: 'Борей, Абсолют Зимы VII',
+          short: 'Борей VII',
+          abs: true,
+          stats: 'dmg 1220 · cd 0.70с · R 440 · 170 AoE · slow 60% · freeze 50% (1.35с)',
+          desc: 'Домен (+50% water): все враги на карте замедлены минимум на 20%. Ульта (5-й): глобальная заморозка всей карты на 1.5с (боссов 0.75с + хрупкость +35%).',
+        },
+        nature_nature: {
+          name: 'Иггдрасиль, Абсолют Жизни VII',
+          short: 'Иггдрасиль VII',
+          abs: true,
+          stats: 'dmg 480×5 · cd 0.58с · R 495 · чистый яд 160 DPS',
+          desc: 'Домен (+50% nature): в конце волны +2 HP замку (при полном HP +25🪙). Ульта (6-й): корни на 8 лидеров (1.6с) + бурст стаков яда.',
+        },
+        light_light: {
+          name: 'Гелиос, Абсолют Зенита VII',
+          short: 'Гелиос VII',
+          abs: true,
+          stats: 'dmg 1100 · cd 0.68с · R 565 · цепь 9 целей (100% ур.)',
+          desc: 'Домен (+50% light): +18% скорости атаки всем постам (соседям +35%). Ульта (5-й): небесный луч 850 ур. по всем врагам на экране + шок 3.0с.',
+        },
+        dark_dark: {
+          name: 'Эреб, Абсолют Пустоты VII',
+          short: 'Эреб VII',
+          abs: true,
+          stats: 'dmg 2950 · cd 0.86с · R 545 · 100% игнор · ×2.4 боссам',
+          desc: 'Домен (+50% dark): казнь врагов с HP < 15% (боссов < 6%) при ударе Эреба. Ульта (4-й): сингулярность 185px, откат 65px + 4400 чистого урона.',
+        },
+        fire_water: {
+          name: 'Паровой Титан VII',
+          short: 'Паровой VII',
+          abs: false,
+          stats: 'dmg 1400 · cd 0.74с · R 405 · 160 AoE · slow 45% · burn 130 DPS',
+          desc: 'Супер-Гибрид (merges/merge_fire_water_6x3.webp): Авто-Термошок; каждое попадание перманентно снижает armor цели на 0.15 (до 0).',
+        },
+        fire_nature: {
+          name: 'Титан Дикого Огня VII',
+          short: 'Дикий Огонь VII',
+          abs: false,
+          stats: 'dmg 1300 · cd 0.70с · R 435 · 155 AoE · burn 120 + poison 120',
+          desc: 'Супер-Гибрид (merges/merge_fire_nature_6x3.webp): смерть заражённой цели вызывает цепной взрыв 920 AoE и перекидывает ожог + яд соседям.',
+        },
+        fire_light: {
+          name: 'Солнечный Феникс VII',
+          short: 'Солн. Феникс VII',
+          abs: false,
+          stats: 'dmg 1240 · cd 0.74с · R 535 · цепь 5 целей (100% ур.)',
+          desc: 'Супер-Гибрид (merges/merge_fire_light_6x3.webp): в каждой из 5 точек цепи происходит перекрывающийся огненный взрыв 120px AoE.',
+        },
+        fire_dark: {
+          name: 'Титан Теневого Пламени VII',
+          short: 'Тен. Пламя VII',
+          abs: false,
+          stats: 'dmg 2280 · cd 0.82с · R 470 · 100% игнор · ×2.1 боссам',
+          desc: 'Супер-Гибрид (merges/merge_fire_dark_6x3.webp): озеро чёрного огня (r:118, 3.2с, 320 чистого DPS + блокирует регенерацию командиров).',
+        },
+        water_nature: {
+          name: 'Титан Лагуны VII',
+          short: 'Лагуна VII',
+          abs: false,
+          stats: 'dmg 1220 · cd 0.70с · R 415 · 160 AoE · slow 50% · poison 130',
+          desc: 'Супер-Гибрид (merges/merge_water_nature_6x3.webp): каждые 7 залпов лечит +1 HP замку и смывает врагов на 32px назад.',
+        },
+        water_light: {
+          name: 'Призматический Титан VII',
+          short: 'Призматик VII',
+          abs: false,
+          stats: 'dmg 1180 · cd 0.72с · R 535 · цепь 6 целей (100% ур.)',
+          desc: 'Супер-Гибрид (merges/merge_water_light_6x3.webp): 100% заморозка всех 6 целей на 1.05с (боссам КД 3.5с) + хрупкость 3.0с.',
+        },
+        water_dark: {
+          name: 'Глубинный Левиафан VII',
+          short: 'Левиафан VII',
+          abs: false,
+          stats: 'dmg 1680 · cd 0.80с · R 425 · 165 AoE · 75% игнор · slow 60%',
+          desc: 'Супер-Гибрид (merges/merge_water_dark_6x3.webp): откатывает обычных/элитных врагов на 48px назад (боссов на 18px).',
+        },
+        nature_light: {
+          name: 'Титан Солнечного Цветения VII',
+          short: 'Солн. Цветение VII',
+          abs: false,
+          stats: 'dmg 1050 · cd 0.55с · R 480 · пробивной луч · poison 110',
+          desc: 'Супер-Гибрид (merges/merge_nature_light_6x3.webp): +30% Haste соседним постам; каждый 10-й залп приносит +15🪙.',
+        },
+        nature_dark: {
+          name: 'Титан Сумрачных Терний VII',
+          short: 'Сумр. Тернии VII',
+          abs: false,
+          stats: 'dmg 980×3 · cd 0.70с · R 470 · 100% игнор · poison 175',
+          desc: 'Супер-Гибрид (merges/merge_nature_dark_6x3.webp): яд бьёт ×2.5 по целям с HP < 50% и перепрыгивает на соседа при смерти.',
+        },
+        light_dark: {
+          name: 'Владыка Затмения VII',
+          short: 'Затмение VII',
+          abs: false,
+          stats: 'dmg 1820 · cd 0.76с · R 560 · цепь 5 (100%) · 100% игнор',
+          desc: 'Супер-Гибрид (merges/merge_light_dark_6x3.webp): крит 35% ×2.4; гарантированный 100% крит по врагам с HP > 80% или HP < 25%.',
+        },
+      };
+
+      function getMergeKey(a, b) {
+        if (a === b) return a + '_' + a;
+        return ELEMENTS.indexOf(a) < ELEMENTS.indexOf(b) ? a + '_' + b : b + '_' + a;
+      }
+
+      let selectedMatrixKey = 'fire_water';
+      function renderMatrix() {
+        const grid = document.getElementById('titanMatrix');
+        let html = '<div class="matrix-hdr">VI + VI → VII</div>';
+        ELEMENTS.forEach((colEl) => {
+          html += '<div class="matrix-hdr" style="color:' + EL_CSS[colEl] + ';">' + EL_RU[colEl] + '</div>';
+        });
+        ELEMENTS.forEach((rowEl) => {
+          html += '<div class="matrix-hdr" style="color:' + EL_CSS[rowEl] + ';">' + EL_RU[rowEl] + '</div>';
+          ELEMENTS.forEach((colEl) => {
+            const key = getMergeKey(rowEl, colEl);
+            const t = TITANS[key];
+            const cls = ['matrix-cell', rowEl === colEl ? 'diag' : '', key === selectedMatrixKey ? 'selected' : '']
+              .filter(Boolean)
+              .join(' ');
+            const badge = t.abs ? '✦ АБСОЛЮТ' : '★ ГИБРИД';
+            html +=
+              '<button type="button" class="' + cls + '" onclick="selectTitan(\'' + key + '\')">' +
+              '<span class="m-tag">' + badge + '</span>' +
+              '<span class="m-name">' + t.short + '</span>' +
+              '</button>';
+          });
+        });
+        grid.innerHTML = html;
+
+        const cur = TITANS[selectedMatrixKey];
+        const parts = selectedMatrixKey.split('_');
+        document.getElementById('titanDetailBox').innerHTML =
+          '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;">' +
+          '<h4 style="margin:0;">' + (cur.abs ? '✦ ' : '★ ') + cur.name + '</h4>' +
+          '<span class="badge" style="margin:0;">Рецепт: ' + EL_RU[parts[0]] + ' VI + ' + EL_RU[parts[1]] + ' VI</span>' +
+          '</div>' +
+          '<p style="margin:8px 0 6px;"><code>' + cur.stats + '</code></p>' +
+          '<p style="margin:0;color:var(--text);">' + cur.desc + '</p>';
+      }
+
+      function selectTitan(key) {
+        selectedMatrixKey = key;
+        renderMatrix();
+      }
+      renderMatrix();
 
       const galleryItems = Array.from(document.querySelectorAll('.mockup-card, .sb-card'));
       const lightbox = document.getElementById('lightbox');
