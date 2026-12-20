@@ -1,14 +1,33 @@
-import type { DragonT2Id, MergeKey } from './DragonRegistry';
+import type { DragonT2Id, MergeKey, TitanId } from './DragonRegistry';
 
 export type ElementType = 'fire' | 'water' | 'nature' | 'light' | 'dark';
 
-export type DragonRank = 1 | 2 | 3 | 4;
+export type DragonRank = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+export type SoloRank = 1 | 2 | 3 | 4 | 5 | 6;
+
+export type AltarLevel = 1 | 2 | 3;
+
+export type GameMode = 'casual' | 'hard';
+
+export type MutatorId = 'fragile_gate' | 'mana_inflation' | 'twin_eclipse';
+
+export type ShieldElement = ElementType | null;
 
 export type EnemyKind = 'slime' | 'imp' | 'shield_knight' | 'stone_golem' | 'magma_golem';
 
 export interface Vec2 {
   x: number;
   y: number;
+}
+
+export interface PedestalSlamTelegraph {
+  slotIndex: number;
+  bossId: number;
+  x: number;
+  y: number;
+  t: number;
+  duration: number;
 }
 
 export interface SpriteAsset {
@@ -40,6 +59,7 @@ export interface Guardian {
   element: ElementType;
   secondaryElement?: ElementType;
   dragonId?: DragonT2Id;
+  titanId?: TitanId;
   rank: DragonRank;
   state: 'egg' | 'hatching' | 'active';
   stateTimer: number;
@@ -58,6 +78,7 @@ export interface Guardian {
   recoil: number;
   victoryJumpPhase: number;
   investedGold: number;
+  totalDamageDealt?: number;
   pendingAttack?: {
     targetId: number;
     damage: number;
@@ -74,6 +95,7 @@ export interface MergeVfxEntity {
   elA: ElementType;
   elB: ElementType;
   investedGold: number;
+  isTitanRitual?: boolean;
   t: number;
   duration: number;
   peakFlashTriggered: boolean;
@@ -90,6 +112,10 @@ export interface GroundPuddle {
   duration: number;
   color: string;
   secondaryColor: string;
+  sourceGuardianId?: number;
+  element?: ElementType;
+  isTrueDamage?: boolean;
+  blocksRegen?: boolean;
 }
 
 export interface Enemy {
@@ -124,6 +150,25 @@ export interface Enemy {
   attackingBase: boolean;
   transformed: boolean;
   walkPhase: number;
+  chillStacks?: number;
+  brittleTimer?: number;
+  poisonStacks?: number;
+  rootTimer?: number;
+  rootCooldown?: number;
+  shockTimer?: number;
+  abyssMarkDamage?: number;
+  abyssMarkTimer?: number;
+  shatterTimer?: number;
+  shieldElement?: ShieldElement;
+  shieldHp?: number;
+  shieldMaxHp?: number;
+  isCommander?: boolean;
+  commanderAura?: 'haste' | 'regen' | null;
+  maxBurnRank?: number;
+  waterHitCount?: number;
+  freezeBossCooldown?: number;
+  healBlockTimer?: number;
+  isPoisonSpread?: boolean;
 }
 
 export interface Projectile {
@@ -131,6 +176,8 @@ export interface Projectile {
   element: ElementType;
   secondaryElement?: ElementType;
   dragonId?: DragonT2Id;
+  titanId?: TitanId;
+  sourceGuardianId?: number;
   rank: DragonRank;
   x: number;
   y: number;
@@ -161,6 +208,24 @@ export interface Projectile {
   critMult: number;
   rotation: number;
   life: number;
+  isUltimate?: boolean;
+  chainJumpRadius?: number;
+  chainTargets?: number;
+  chainNoDecay?: boolean;
+  shockDuration?: number;
+  brittleDuration?: number;
+  healCastleOnHit?: boolean;
+  shatterOnHit?: boolean;
+  maxBurnRank?: number;
+  poisonMaxStacks?: number;
+  executeHpThreshold?: number;
+  executeCritMult?: number;
+  rootCooldown?: number;
+  rootDuration?: number;
+  rootPoisonStacks?: number;
+  crystallizeEveryNHits?: number;
+  crystallizeFreezeDur?: number;
+  crystallizeBrittleDur?: number;
 }
 
 export interface VfxEffect {

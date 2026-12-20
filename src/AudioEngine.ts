@@ -305,6 +305,174 @@ export class AudioEngine {
 
     source.start();
   }
+
+  private createPannedSfxTarget(
+    ctx: AudioContext,
+    sfxBus: GainNode,
+    x?: number
+  ): { target: AudioNode; panner: StereoPannerNode | null } {
+    if (x !== undefined && Number.isFinite(x) && typeof ctx.createStereoPanner === 'function') {
+      const pan = Math.max(-0.6, Math.min(0.6, (x / GAME_WIDTH) * 1.2 - 0.6));
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(pan, ctx.currentTime);
+      panner.connect(sfxBus);
+      return { target: panner, panner };
+    }
+    return { target: sfxBus, panner: null };
+  }
+
+  private scheduleSynthTone(
+    ctx: AudioContext,
+    target: AudioNode,
+    type: OscillatorType,
+    startFreq: number,
+    endFreq: number | null,
+    freqRampDuration: number,
+    startTime: number,
+    attackSec: number,
+    peakGain: number,
+    totalDuration: number,
+    onDone?: () => void
+  ): void {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, startTime);
+    if (endFreq !== null && endFreq > 0 && freqRampDuration > 0) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, startTime + freqRampDuration);
+    }
+
+    const gain = ctx.createGain();
+    const safeAttack = Math.max(0.004, Math.min(attackSec, totalDuration * 0.5));
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(peakGain, startTime + safeAttack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + totalDuration);
+
+    osc.connect(gain).connect(target);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore already-disconnected nodes
+      }
+      onDone?.();
+    };
+    osc.start(startTime);
+    osc.stop(startTime + totalDuration + 0.02);
+  }
+
+  /**
+   * Procedural Titan Rank VII awakening fanfare: 95 -> 38 Hz sub-bass drop + 4-voice crystal chord.
+   */
+  playTitanAwakeningSynth(x?: number): void {
+    if (!Storage.sfxEnabled) return;
+    if (!this.ctx || !this.sfxBus || this.ctx.state !== 'running') return;
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const { target, panner } = this.createPannedSfxTarget(ctx, this.sfxBus, x);
+
+    const chordFreqs = [523.25, 659.25, 783.99, 1046.5];
+    let pending = 1 + chordFreqs.length * 2;
+    const releasePanner = () => {
+      pending -= 1;
+      if (pending <= 0 && panner) {
+        try {
+          panner.disconnect();
+        } catch {
+          // Ignore already-disconnected panner
+        }
+      }
+    };
+
+    // Sub-bass drop: sine 95 -> 38 Hz over 0.55s
+    this.scheduleSynthTone(ctx, target, 'sine', 95, 38, 0.55, now, 0.025, 0.42, 0.6, releasePanner);
+
+    // 4-voice major crystal chord with staggered shimmer overtones
+    chordFreqs.forEach((freq, i) => {
+      const t0 = now + 0.03 + i * 0.03;
+      this.scheduleSynthTone(ctx, target, 'triangle', freq, null, 0, t0, 0.035, 0.13, 0.95, releasePanner);
+      this.scheduleSynthTone(ctx, target, 'sine', freq * 2, null, 0, t0, 0.045, 0.045, 0.78, releasePanner);
+    });
+  }
+
+  /**
+   * Procedural ascending runic chord for Altar upgrade (Lv. 2 / Lv. 3) and Ascension Wave.
+   */
+  playAltarAscendSynth(level: 2 | 3, x?: number): void {
+    if (!Storage.sfxEnabled) return;
+    if (!this.ctx || !this.sfxBus || this.ctx.state !== 'running') return;
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const { target, panner } = this.createPannedSfxTarget(ctx, this.sfxBus, x);
+
+    const notes = level === 3 ? [440.0, 554.37, 659.25, 880.0, 1108.73] : [392.0, 493.88, 587.33, 783.99];
+    const baseFreq = level === 3 ? 220.0 : 196.0;
+    const stepSec = level === 3 ? 0.05 : 0.055;
+    const baseDur = level === 3 ? 0.64 : 0.52;
+    const peakGain = level === 3 ? 0.13 : 0.12;
+    const shimmerCount = level === 3 ? notes.length : 1;
+
+    let pending = 1 + notes.length + shimmerCount;
+    const releasePanner = () => {
+      pending -= 1;
+      if (pending <= 0 && panner) {
+        try {
+          panner.disconnect();
+        } catch {
+          // Ignore already-disconnected panner
+        }
+      }
+    };
+
+    // Warm runic foundation tone
+    this.scheduleSynthTone(ctx, target, 'sine', baseFreq, null, 0, now, 0.03, 0.18, 0.62, releasePanner);
+
+    notes.forEach((freq, i) => {
+      const t0 = now + i * stepSec;
+      const isFinal = i === notes.length - 1;
+      const dur = isFinal ? baseDur + 0.2 : baseDur;
+      this.scheduleSynthTone(ctx, target, 'triangle', freq, null, 0, t0, 0.02, peakGain, dur, releasePanner);
+      if (level === 3 || isFinal) {
+        this.scheduleSynthTone(ctx, target, 'sine', freq * 2, null, 0, t0, 0.025, 0.045, dur * 0.85, releasePanner);
+      }
+    });
+  }
+
+  /**
+   * Procedural 1..4 cascading bell chimes (880 -> 1318 Hz, 45ms step) for wave Interest bonus.
+   */
+  playInterestChime(chests: number, x?: number): void {
+    if (!Storage.sfxEnabled) return;
+    if (!this.ctx || !this.sfxBus || this.ctx.state !== 'running') return;
+    if (!Number.isFinite(chests) || chests <= 0) return;
+
+    const count = Math.max(1, Math.min(4, Math.floor(chests)));
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const { target, panner } = this.createPannedSfxTarget(ctx, this.sfxBus, x);
+
+    const bellFreqs = [880, 987.77, 1174.66, 1318.51];
+    let pending = count * 2;
+    const releasePanner = () => {
+      pending -= 1;
+      if (pending <= 0 && panner) {
+        try {
+          panner.disconnect();
+        } catch {
+          // Ignore already-disconnected panner
+        }
+      }
+    };
+
+    for (let i = 0; i < count; i += 1) {
+      const t0 = now + i * 0.045;
+      const freq = bellFreqs[i];
+      this.scheduleSynthTone(ctx, target, 'sine', freq, null, 0, t0, 0.008, 0.15, 0.34, releasePanner);
+      this.scheduleSynthTone(ctx, target, 'sine', freq * 2, null, 0, t0, 0.006, 0.05, 0.22, releasePanner);
+    }
+  }
 }
 
 export const audioEngine = new AudioEngine();
