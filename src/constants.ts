@@ -1,4 +1,4 @@
-import { DragonRank, ElementType, Vec2, WaveEntry } from './types';
+import { DragonRank, ElementType, MicroQuestDef, Vec2, WaveEntry } from './types';
 
 export const GAME_WIDTH = 1080;
 export const GAME_HEIGHT = 1920;
@@ -284,3 +284,8 @@ export const WAVES_18: WaveEntry[][] = [
 
 export const WAVES = WAVES_18;
 
+export const MICRO_QUESTS: readonly MicroQuestDef[] = [
+  { id: 'wing_r3', title: '🎯 Эволюция: собери Крылатого Стража III ◆', rewardGold: 35 },
+  { id: 'altar_lv2', title: '🎯 Мастер Алтаря: прокачай Алтарь до Ур. II', rewardGold: 40 },
+  { id: 'titan_r7', title: '🎯 Легенда: пробуди любого Титана VII ✦', rewardGold: 100 },
+];

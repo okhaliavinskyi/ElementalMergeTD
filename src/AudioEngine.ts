@@ -92,6 +92,7 @@ export class AudioEngine {
   private desiredTrack: MusicTrackKey | null = 'amb_arena_loop';
   private unlocked = false;
   private preloaded = false;
+  private lastUiPopAt = 0;
 
   private ensureContext(): AudioContext | null {
     if (this.ctx) return this.ctx;
@@ -471,6 +472,177 @@ export class AudioEngine {
       const freq = bellFreqs[i];
       this.scheduleSynthTone(ctx, target, 'sine', freq, null, 0, t0, 0.008, 0.15, 0.34, releasePanner);
       this.scheduleSynthTone(ctx, target, 'sine', freq * 2, null, 0, t0, 0.006, 0.05, 0.22, releasePanner);
+    }
+  }
+
+  /**
+   * Procedural ascending crystal arpeggio chime whose pitch rises across combo counts 2..8.
+   */
+  playComboChime(comboCount: number, x?: number): void {
+    if (!Storage.sfxEnabled) return;
+    if (!this.ctx || !this.sfxBus || this.ctx.state !== 'running') return;
+    if (!Number.isFinite(comboCount)) return;
+
+    const clamped = Math.max(2, Math.min(8, Math.floor(comboCount)));
+    const step = clamped - 2; // 0..6
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
+    const notes = [scale[step], scale[step + 1], scale[step + 2]];
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const { target, panner } = this.createPannedSfxTarget(ctx, this.sfxBus, x);
+
+    let pending = notes.length * 2;
+    const releasePanner = () => {
+      pending -= 1;
+      if (pending <= 0 && panner) {
+        try {
+          panner.disconnect();
+        } catch {
+          // Ignore already-disconnected panner
+        }
+      }
+    };
+
+    notes.forEach((freq, i) => {
+      const t0 = now + i * 0.038;
+      const dur = i === notes.length - 1 ? 0.38 : 0.24;
+      this.scheduleSynthTone(ctx, target, 'triangle', freq, null, 0, t0, 0.007, 0.12, dur, releasePanner);
+      this.scheduleSynthTone(ctx, target, 'sine', freq * 2, null, 0, t0, 0.006, 0.048, dur * 0.82, releasePanner);
+    });
+  }
+
+  /**
+   * Soft tactile click-pop (~45-70ms) for buttons, quests, and drag pickup/drop.
+   */
+  playUiPopSynth(pitch = 1.0): void {
+    if (!Storage.sfxEnabled) return;
+    if (!this.ctx || !this.sfxBus || this.ctx.state !== 'running') return;
+
+    const nowMs = performance.now();
+    if (nowMs - this.lastUiPopAt < 25) return;
+    this.lastUiPopAt = nowMs;
+
+    const safePitch = Number.isFinite(pitch) ? Math.max(0.5, Math.min(2.0, pitch)) : 1.0;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const target = this.sfxBus;
+
+    this.scheduleSynthTone(ctx, target, 'sine', 340 * safePitch, 680 * safePitch, 0.04, now, 0.004, 0.14, 0.06);
+    this.scheduleSynthTone(
+      ctx,
+      target,
+      'triangle',
+      780 * safePitch,
+      520 * safePitch,
+      0.03,
+      now,
+      0.004,
+      0.045,
+      0.048
+    );
+  }
+
+  /**
+   * Short airy whoosh (~180ms) with smooth frequency sweep and filtered breath for Swap flight arcs.
+   */
+  playSwapWhooshSynth(x?: number): void {
+    if (!Storage.sfxEnabled) return;
+    if (!this.ctx || !this.sfxBus || this.ctx.state !== 'running') return;
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const duration = 0.18;
+    const { target, panner } = this.createPannedSfxTarget(ctx, this.sfxBus, x);
+
+    let pending = 2;
+    const releasePanner = () => {
+      pending -= 1;
+      if (pending <= 0 && panner) {
+        try {
+          panner.disconnect();
+        } catch {
+          // Ignore already-disconnected panner
+        }
+      }
+    };
+
+    // Soft airy harmonic sweep underneath the breath
+    this.scheduleSynthTone(ctx, target, 'sine', 280, 740, duration * 0.85, now, 0.025, 0.065, duration, releasePanner);
+
+    // Filtered noise breath sweep
+    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const noiseBuffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i += 1) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const noiseSource = ctx.createBufferSource();
+    noiseSource.buffer = noiseBuffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(1.6, now);
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.exponentialRampToValueAtTime(1850, now + duration * 0.45);
+    filter.frequency.exponentialRampToValueAtTime(620, now + duration);
+
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.0001, now);
+    noiseGain.gain.linearRampToValueAtTime(0.16, now + 0.045);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    noiseSource.connect(filter).connect(noiseGain).connect(target);
+    noiseSource.onended = () => {
+      try {
+        noiseSource.disconnect();
+        filter.disconnect();
+        noiseGain.disconnect();
+      } catch {
+        // Ignore already-disconnected nodes
+      }
+      releasePanner();
+    };
+    noiseSource.start(now);
+    noiseSource.stop(now + duration + 0.02);
+  }
+
+  /**
+   * Joyful 3-note major fanfare arpeggio/chord (C5 -> E5 -> G5/C6) with warm shimmer for micro-quest completion.
+   */
+  playQuestCompleteSynth(): void {
+    if (!Storage.sfxEnabled) return;
+    if (!this.ctx || !this.sfxBus || this.ctx.state !== 'running') return;
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const target = this.sfxBus;
+
+    const sequence: Array<{ freq: number; delay: number; dur: number; peak: number; shimmer: boolean }> = [
+      { freq: 523.25, delay: 0.0, dur: 0.34, peak: 0.14, shimmer: true },
+      { freq: 659.25, delay: 0.095, dur: 0.36, peak: 0.14, shimmer: true },
+      { freq: 783.99, delay: 0.19, dur: 0.62, peak: 0.13, shimmer: true },
+      { freq: 1046.5, delay: 0.19, dur: 0.68, peak: 0.15, shimmer: true },
+    ];
+
+    for (const note of sequence) {
+      const t0 = now + note.delay;
+      this.scheduleSynthTone(ctx, target, 'triangle', note.freq, null, 0, t0, 0.015, note.peak, note.dur);
+      if (note.shimmer) {
+        this.scheduleSynthTone(
+          ctx,
+          target,
+          'sine',
+          note.freq * 2,
+          null,
+          0,
+          t0,
+          0.02,
+          note.peak * 0.35,
+          note.dur * 0.85
+        );
+      }
     }
   }
 }

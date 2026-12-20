@@ -84,6 +84,10 @@ export interface Guardian {
     damage: number;
     delay: number;
   };
+  animScaleX?: number;
+  animScaleY?: number;
+  swapArc?: { fromX: number; fromY: number; toX: number; toY: number; t: number; duration: number };
+  spawnPopTimer?: number;
 }
 
 export interface MergeVfxEntity {
@@ -169,6 +173,9 @@ export interface Enemy {
   freezeBossCooldown?: number;
   healBlockTimer?: number;
   isPoisonSpread?: boolean;
+  displayHp?: number;
+  displayShieldHp?: number;
+  squashTimer?: number;
 }
 
 export interface Projectile {
@@ -246,7 +253,13 @@ export interface VfxEffect {
     | 'egg_shell_fade'
     | 'confetti'
     | 'shard'
-    | 'spark';
+    | 'spark'
+    | 'god_ray'
+    | 'shockwave_ring'
+    | 'ambient_firefly'
+    | 'ambient_mist'
+    | 'combo_burst'
+    | 'trail_glow';
   element?: ElementType;
   x: number;
   y: number;
@@ -283,3 +296,23 @@ export interface WaveEntry {
 }
 
 export type GameStatus = 'playing' | 'paused' | 'victory' | 'defeat';
+
+export type MicroQuestId = 'wing_r3' | 'altar_lv2' | 'titan_r7';
+
+export interface MicroQuestDef {
+  id: MicroQuestId;
+  title: string;
+  rewardGold: number;
+}
+
+export interface MicroQuestState {
+  id: MicroQuestId;
+  completed: boolean;
+  rewarded: boolean;
+  flashTimer?: number;
+}
+
+export type FtueStep = 'summon' | 'merge' | 'position' | 'done';
+
+export type TimeScale = 1 | 2 | 3;
+
