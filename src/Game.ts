@@ -5,6 +5,8 @@ import {
   BASE_SUMMON_COST,
   BLESSED_SUMMON_INTERVAL_CASUAL,
   BLESSED_SUMMON_INTERVAL_HARD,
+  BOSS_FREEZE_COOLDOWN,
+  BOSS_PULLBACK_COOLDOWN,
   CASUAL_MODE_BASE_HP,
   CODEX_FIRST_DISCOVERY_BONUS,
   COMBAT_SLOT_COUNT,
@@ -35,6 +37,8 @@ import {
   INTEREST_CAP,
   INTEREST_THRESHOLDS,
   LIVING_SLOTS,
+  MAX_NEIGHBOR_HASTE_BONUS,
+  MAX_SHADOWFLAME_LAKES_PER_GUARDIAN,
   MAX_SUMMON_COST_CASUAL,
   MAX_SUMMON_COST_HARD,
   MAX_SUMMON_COST_INFLATION,
@@ -44,6 +48,9 @@ import {
   RANK_R1_EQUIVALENT,
   RANK_ROMAN,
   RANK_TITLES_RU,
+  REACTION_COMBO_BONUS_PER_STACK,
+  REACTION_COMBO_MAX_BONUS,
+  ROT_BURST_COOLDOWN,
   STARTING_GOLD,
   SUMMON_COST_STEP,
   TOTAL_SLOT_COUNT,
@@ -51,6 +58,16 @@ import {
   WAVE_CLEAR_BONUS_PER_WAVE,
   WAVES,
 } from './constants';
+import {
+  evaluateBreathWave,
+  getIdleStepDt,
+  getRankIdleProfile,
+  nextBlinkState,
+  resolveCodexIdleFrame,
+  resolveHybridMergeIdleFrame,
+  resolveT1IdleFrame,
+  resolveT2IdleFrame,
+} from './DragonIdleAnim';
 import {
   DragonT2Id,
   ELEMENT_NAMES_RU,
@@ -158,12 +175,17 @@ interface EnemyCombatMeta {
   poisonSpreadOnDeath?: boolean;
   wildfireDetonateRadius?: number;
   wildfireSpreadsStatuses?: boolean;
+  abyssMarkShare?: number;
+  abyssMarkOwnerId?: number;
+  shockCritBonus?: number;
 }
 
 interface ProjectileCombatMeta {
   controlMult: number;
   lordMult: number;
   abyssMarkDuration?: number;
+  abyssMarkShare?: number;
+  shockCritBonus?: number;
   poisonTrueDamage?: boolean;
   poisonLowHpThreshold?: number;
   poisonLowHpMult?: number;
@@ -199,6 +221,7 @@ interface DirectHitOptions {
   allowThermalShockShatter?: boolean;
   allowRotBurst?: boolean;
   abyssMarkDuration?: number;
+  abyssMarkShare?: number;
   burnDps?: number;
   burnDuration?: number;
   maxBurnRank?: number;
@@ -224,6 +247,7 @@ interface DirectHitOptions {
   brittleDuration?: number;
   brittleBonus?: number;
   shockDuration?: number;
+  shockCritBonus?: number;
   rootPoisonStacks?: number;
   rootDuration?: number;
   rootCooldown?: number;
@@ -584,6 +608,15 @@ export class Game {
     }
   }
 
+  private getReactionComboMult(): number {
+    if (this.reactionCombo <= 1) return 1.0;
+    const bonus = Math.min(
+      REACTION_COMBO_MAX_BONUS,
+      (this.reactionCombo - 1) * REACTION_COMBO_BONUS_PER_STACK
+    );
+    return 1 + bonus;
+  }
+
   private getGuardianRenderPos(g: Guardian): { x: number; y: number; groundY: number; isArcing: boolean } {
     if (this.draggingGuardian?.guardian.id === g.id && this.draggingGuardian.moved) {
       const dragY = this.draggingGuardian.visualY + 30;
@@ -777,9 +810,11 @@ export class Game {
       attackAnimTimer: 0,
       attackAnimDuration: rank <= 2 ? 0.48 : 0.9,
       shotsFired: 0,
-      idlePhase: Math.random() * 4,
-      blinkTimer: 3.5 + Math.random() * 2.0,
+      idlePhase: 0,
+      idleOffset: Math.random() * 12,
+      blinkTimer: 3.8 + Math.random() * 3.0,
       blinkRemaining: 0,
+      doubleBlinkQueued: false,
       flipX: false,
       recoil: 0,
       victoryJumpPhase: Math.random() * Math.PI * 2,
@@ -788,6 +823,7 @@ export class Game {
       animScaleX: 1,
       animScaleY: 1,
       spawnPopTimer: 0,
+      idleBlend: 0,
     };
   }
 
@@ -1075,8 +1111,8 @@ export class Game {
 
   private rollNormalSummonRank(): SoloRank {
     if (this.altarLevel === 1) return 1;
-    if (this.altarLevel === 2) return Math.random() < 0.8 ? 2 : 3;
-    return Math.random() < 0.75 ? 3 : 4;
+    if (this.altarLevel === 2) return Math.random() < 0.82 ? 2 : 3;
+    return Math.random() < 0.85 ? 3 : 4;
   }
 
   /**
@@ -1160,8 +1196,7 @@ export class Game {
         blessedRank = 3;
       } else {
         this.lv3BlessedTriggerCount++;
-        blessedRank =
-          this.lv3BlessedTriggerCount % 2 === 0 || this.summonCount % 12 === 0 ? 5 : 4;
+        blessedRank = this.lv3BlessedTriggerCount % 3 === 0 ? 5 : 4;
       }
 
       const mirrorEl = this.pickMirrorElement(blessedRank);
@@ -1287,13 +1322,7 @@ export class Game {
       }
     }
 
-    // Decay Field Reaction Chain Counter & Combo Badge
-    if (this.reactionComboTimer > 0) {
-      this.reactionComboTimer = Math.max(0, this.reactionComboTimer - rawDt);
-      if (this.reactionComboTimer <= 0) {
-        this.reactionCombo = 0;
-      }
-    }
+    // Decay Field Reaction Combo Badge (reactionComboTimer decays with scaled dt in update())
     if (this.comboBadge) {
       this.comboBadge.timer += rawDt;
       if (this.comboBadge.timer >= this.comboBadge.duration) {
@@ -1464,6 +1493,13 @@ export class Game {
 
     const dt = rawDt * this.timeScale * worldScale;
 
+    if (this.reactionComboTimer > 0) {
+      this.reactionComboTimer = Math.max(0, this.reactionComboTimer - dt);
+      if (this.reactionComboTimer <= 0) {
+        this.reactionCombo = 0;
+      }
+    }
+
     for (let i = 0; i < this.pedestalCrackTimer.length; i++) {
       if (this.pedestalCrackTimer[i] > 0) {
         this.pedestalCrackTimer[i] = Math.max(0, this.pedestalCrackTimer[i] - dt);
@@ -1510,9 +1546,11 @@ export class Game {
     this.betweenWaveTimer = 0;
     const waveNumber = this.waveIndex + 1;
 
-    // Wave-end Interest calculated BEFORE Clear Bonus
-    const interest = Math.min(INTEREST_CAP, Math.floor(this.gold / 10));
-    const chests = INTEREST_THRESHOLDS.filter((th) => this.gold >= th).length;
+    // Wave-end Interest calculated BEFORE Clear Bonus (includes coins still in flight)
+    const pendingGold = this.goldParticles.reduce((sum, c) => sum + c.amount, 0);
+    const interestBaseGold = this.gold + pendingGold;
+    const interest = Math.min(INTEREST_CAP, Math.floor(interestBaseGold / 10));
+    const chests = INTEREST_THRESHOLDS.filter((th) => interestBaseGold >= th).length;
     if (interest > 0) {
       this.gold += interest;
       this.totalInterestEarned += interest;
@@ -1556,11 +1594,7 @@ export class Game {
       this.finalizeRun(true);
       return;
     }
-    Storage.recordRunResult({
-      mode: this.mode,
-      waveReached: this.waveIndex + 1,
-      victory: false,
-    });
+    Storage.recordWaveProgress(this.mode, this.waveIndex + 1);
     this.waveGroupIndex = 0;
     this.waveSpawnedInGroup = 0;
     this.waveSpawnTimer = isEarlyCall ? 0.2 : 1.0;
@@ -1850,7 +1884,7 @@ export class Game {
       }
     }
     const effectiveGlobal = coveredByGlobalNeighbor ? 0 : maxGlobalBonus;
-    return 1 + totalNeighborBonus + effectiveGlobal;
+    return 1 + Math.min(MAX_NEIGHBOR_HASTE_BONUS, totalNeighborBonus + effectiveGlobal);
   }
 
   private getRoadWaterControlMult(g: Guardian): number {
@@ -2560,6 +2594,28 @@ export class Game {
     else if (pt.dx > 0.05) e.flipX = false;
   }
 
+  private pushGroundPuddle(puddle: GroundPuddle): void {
+    if (puddle.blocksRegen && puddle.sourceGuardianId !== undefined) {
+      let existingCount = 0;
+      let oldestIdx = -1;
+      for (let i = 0; i < this.groundPuddles.length; i++) {
+        const cur = this.groundPuddles[i];
+        if (cur.blocksRegen && cur.sourceGuardianId === puddle.sourceGuardianId) {
+          existingCount++;
+          if (oldestIdx === -1) oldestIdx = i;
+        }
+      }
+      while (existingCount >= MAX_SHADOWFLAME_LAKES_PER_GUARDIAN && oldestIdx !== -1) {
+        this.groundPuddles.splice(oldestIdx, 1);
+        existingCount--;
+        oldestIdx = this.groundPuddles.findIndex(
+          (cur) => cur.blocksRegen && cur.sourceGuardianId === puddle.sourceGuardianId
+        );
+      }
+    }
+    this.groundPuddles.push(puddle);
+  }
+
   private updateGroundPuddles(dt: number): void {
     const roadDarkPen = this.getRoadDarkArmorPenBonus();
     for (let i = this.groundPuddles.length - 1; i >= 0; i--) {
@@ -2633,7 +2689,8 @@ export class Game {
     enemy.hp -= tickDmg;
     this.creditGuardianDamage(sourceGuardianId, hpActual);
     if ((enemy.abyssMarkTimer ?? 0) > 0 && hpActual > 0) {
-      enemy.abyssMarkDamage = (enemy.abyssMarkDamage ?? 0) + hpActual * 0.15;
+      const share = this.enemyCombatMeta.get(enemy.id)?.abyssMarkShare ?? 0.15;
+      enemy.abyssMarkDamage = (enemy.abyssMarkDamage ?? 0) + hpActual * share;
     }
 
     if (enemy.hp <= 0) {
@@ -2650,7 +2707,7 @@ export class Game {
     const damping = 16;
 
     for (const g of this.guardians) {
-      g.idlePhase += dt;
+      g.idlePhase += getIdleStepDt(rawDt, this.timeScale, this.isSlotCombat(g.slotIndex));
       if (g.recoil > 0) g.recoil = Math.max(0, g.recoil - dt * 6);
       if (g.attackAnimTimer > 0) g.attackAnimTimer = Math.max(0, g.attackAnimTimer - dt);
       if (g.stunTimer > 0) g.stunTimer = Math.max(0, g.stunTimer - dt);
@@ -2665,6 +2722,12 @@ export class Game {
 
       if ((g.spawnPopTimer ?? 0) > 0) {
         g.spawnPopTimer = Math.max(0, (g.spawnPopTimer ?? 0) - springDt);
+      }
+
+      if (g.attackAnimTimer > 0 || Boolean(g.swapArc) || (g.spawnPopTimer ?? 0) > 0) {
+        g.idleBlend = 0;
+      } else {
+        g.idleBlend = Math.min(1, (g.idleBlend ?? 1) + Math.min(rawDt, 0.05) / 0.35);
       }
 
       const sx = g.animScaleX ?? 1;
@@ -2701,15 +2764,16 @@ export class Game {
       }
 
       if (g.state === 'active') {
-        if (g.blinkRemaining > 0) {
-          g.blinkRemaining = Math.max(0, g.blinkRemaining - dt);
-        } else {
-          g.blinkTimer -= dt;
-          if (g.blinkTimer <= 0) {
-            g.blinkRemaining = g.rank >= 3 ? 0.16 : 0.14;
-            g.blinkTimer = 3.5 + Math.random() * 1.5;
-          }
-        }
+        const blink = nextBlinkState(
+          g.blinkTimer,
+          g.blinkRemaining,
+          rawDt,
+          Boolean(g.doubleBlinkQueued),
+          g.rank >= 3 ? 0.16 : 0.14
+        );
+        g.blinkTimer = blink.blinkTimer;
+        g.blinkRemaining = blink.blinkRemaining;
+        g.doubleBlinkQueued = blink.doubleBlinkQueued;
       }
 
       if (g.state === 'egg') {
@@ -2862,7 +2926,8 @@ export class Game {
     let effCritMult = opts.critMult && opts.critMult > 1 ? opts.critMult : 1.0;
     let effCritChance = opts.critChance ?? 0;
     if ((enemy.shockTimer ?? 0) > 0) {
-      effCritChance += 0.15;
+      const shockBonus = this.enemyCombatMeta.get(enemy.id)?.shockCritBonus ?? 0.15;
+      effCritChance += shockBonus;
       effCritMult = Math.max(effCritMult, 1.5);
     }
 
@@ -2958,9 +3023,18 @@ export class Game {
       });
     }
 
-    if (opts.allowRotBurst && element === 'dark' && hadPoisonBeforeHit && this.isEnemyAlive(enemy)) {
-      const rotBurst = Math.round(2.0 * preHitPoisonDps * preHitPoisonStacks);
+    if (
+      opts.allowRotBurst &&
+      element === 'dark' &&
+      hadPoisonBeforeHit &&
+      (enemy.rotBurstCooldown ?? 0) <= 0 &&
+      this.isEnemyAlive(enemy)
+    ) {
+      const rotBurst = Math.round(
+        2.0 * preHitPoisonDps * preHitPoisonStacks * this.getReactionComboMult()
+      );
       if (rotBurst > 0) {
+        enemy.rotBurstCooldown = ROT_BURST_COOLDOWN;
         this.addFloatingText(`☠️ РАСПАД -${rotBurst}`, enemy.x, enemy.y - 68, '#b05cff', 24);
         this.registerFieldReaction('РАСПАД', '#b05cff', enemy.x, enemy.y - 50);
         this.damageEnemy(enemy, rotBurst, 'dark', armorPen, false, sourceGuardianId, {
@@ -3005,10 +3079,14 @@ export class Game {
     }
 
     if (opts.freezeDuration && ((opts.freezeChance ?? 1) >= 1 || Math.random() < (opts.freezeChance ?? 1))) {
-      if (isBoss && opts.freezeBossCooldown) {
+      if (isBoss) {
+        const bossFreezeCd = opts.freezeBossCooldown ?? BOSS_FREEZE_COOLDOWN;
         if ((enemy.freezeBossCooldown ?? 0) <= 0) {
           enemy.freezeTimer = Math.max(enemy.freezeTimer, opts.freezeDuration);
-          enemy.freezeBossCooldown = opts.freezeBossCooldown;
+          enemy.freezeBossCooldown = bossFreezeCd;
+        } else if ((enemy.bossCcImmuneToastCd ?? 0) <= 0) {
+          enemy.bossCcImmuneToastCd = 1.4;
+          this.addFloatingText('🛡️ УСТОЙЧ.', enemy.x, enemy.y - 72, '#b8d4ff', 18);
         }
       } else {
         enemy.freezeTimer = Math.max(enemy.freezeTimer, opts.freezeDuration);
@@ -3018,7 +3096,13 @@ export class Game {
     if (opts.crystallizeEveryNHits && wasChilled) {
       enemy.waterHitCount = (enemy.waterHitCount ?? 0) + 1;
       if (enemy.waterHitCount % opts.crystallizeEveryNHits === 0) {
-        enemy.freezeTimer = Math.max(enemy.freezeTimer, opts.crystallizeFreezeDur ?? 0.95);
+        if (!isBoss || (enemy.freezeBossCooldown ?? 0) <= 0) {
+          enemy.freezeTimer = Math.max(enemy.freezeTimer, opts.crystallizeFreezeDur ?? 0.95);
+          if (isBoss) enemy.freezeBossCooldown = BOSS_FREEZE_COOLDOWN;
+        } else if ((enemy.bossCcImmuneToastCd ?? 0) <= 0) {
+          enemy.bossCcImmuneToastCd = 1.4;
+          this.addFloatingText('🛡️ УСТОЙЧ.', enemy.x, enemy.y - 72, '#b8d4ff', 18);
+        }
         this.applyBrittle(enemy, opts.crystallizeBrittleDur ?? 2.6, opts.crystallizeBrittleBonus ?? 0.25);
         this.addFloatingText('❄️ КРИСТАЛЛ!', enemy.x, enemy.y - 78, '#9be7ff', 24);
       }
@@ -3030,10 +3114,17 @@ export class Game {
 
     if (opts.shockDuration) {
       enemy.shockTimer = Math.max(enemy.shockTimer ?? 0, opts.shockDuration);
+      if (opts.shockCritBonus !== undefined) {
+        const meta = this.getEnemyMeta(enemy.id);
+        meta.shockCritBonus = Math.max(meta.shockCritBonus ?? 0, opts.shockCritBonus);
+      }
     }
 
     if (opts.abyssMarkDuration) {
       enemy.abyssMarkTimer = Math.max(enemy.abyssMarkTimer ?? 0, opts.abyssMarkDuration);
+      const meta = this.getEnemyMeta(enemy.id);
+      meta.abyssMarkShare = Math.max(meta.abyssMarkShare ?? 0, opts.abyssMarkShare ?? 0.15);
+      if (sourceGuardianId !== undefined) meta.abyssMarkOwnerId = sourceGuardianId;
     }
 
     if (opts.forceRootDuration) {
@@ -3050,7 +3141,17 @@ export class Game {
         : (opts.pullBackDist ?? 0)
       : (opts.pullBackDist ?? 0);
     if (pullDist > 0) {
-      this.pushEnemyBack(enemy, pullDist);
+      if (isBoss) {
+        if ((enemy.pullBackBossCooldown ?? 0) <= 0) {
+          this.pushEnemyBack(enemy, pullDist);
+          enemy.pullBackBossCooldown = BOSS_PULLBACK_COOLDOWN;
+        } else if ((enemy.bossCcImmuneToastCd ?? 0) <= 0) {
+          enemy.bossCcImmuneToastCd = 1.4;
+          this.addFloatingText('🛡️ УСТОЙЧ.', enemy.x, enemy.y - 72, '#b8d4ff', 18);
+        }
+      } else {
+        this.pushEnemyBack(enemy, pullDist);
+      }
     }
 
     this.checkAbyssalShatter(enemy);
@@ -3083,6 +3184,7 @@ export class Game {
       allowThermalShockShatter: true,
       allowRotBurst: primaryEl === 'dark' || titan?.attackStyle === 'abyssal_vortex',
       abyssMarkDuration: solo?.abyssMarkDuration,
+      abyssMarkShare: solo?.abyssMarkShare,
       burnDps: spec.burnDps,
       burnDuration: spec.burnDuration,
       maxBurnRank: spec.burnDps ? rank : undefined,
@@ -3108,6 +3210,7 @@ export class Game {
       brittleDuration: titan?.brittleDuration,
       brittleBonus: titan?.brittleBonus,
       shockDuration: solo?.shockDuration,
+      shockCritBonus: solo?.shockCritBonus,
       rootPoisonStacks: solo?.rootPoisonStacks,
       rootDuration: solo?.rootDuration,
       rootCooldown: solo?.rootCooldown,
@@ -3153,7 +3256,7 @@ export class Game {
     }
 
     if ('puddleEveryNShots' in spec && spec.puddleEveryNShots && g.shotsFired % spec.puddleEveryNShots === 0) {
-      this.groundPuddles.push({
+      this.pushGroundPuddle({
         x: target.x,
         y: target.y,
         radius: spec.puddleRadius ?? 95,
@@ -3232,14 +3335,15 @@ export class Game {
         this.triggerHitStop(0.048);
         this.addFloatingText('☄️ МЕТЕОРЫ ИГНИСА!', target.x, target.y - 96, '#ffd147', 30);
 
+        const hitByMeteor = new Set<number>();
         for (const mp of meteorPoints) {
           this.vfx.push({ kind: 'explosion_fire', x: mp.x, y: mp.y, size: ultRadius, t: 0, duration: 0.48 });
           this.vfx.push({ kind: 'ring', x: mp.x, y: mp.y, color: '#ffd147', size: ultRadius, t: 0, duration: 0.45 });
-          this.groundPuddles.push({
+          this.pushGroundPuddle({
             x: mp.x,
             y: mp.y,
             radius: ultRadius,
-            dps: spec.ultCraterDps ?? 140,
+            dps: spec.ultCraterDps ?? 160,
             t: 0,
             duration: spec.ultCraterDuration ?? 3.5,
             color: spec.color,
@@ -3251,7 +3355,9 @@ export class Game {
           });
           for (const e of [...this.enemies]) {
             if (this.isEnemyAlive(e) && Math.hypot(e.x - mp.x, e.y - mp.y) <= ultRadius) {
-              this.applyDirectAttackHit(e, meteorDmg, 'fire', armorPen, g.id, hitOpts);
+              const effMeteorDmg = hitByMeteor.has(e.id) ? Math.round(meteorDmg * 0.4) : meteorDmg;
+              hitByMeteor.add(e.id);
+              this.applyDirectAttackHit(e, effMeteorDmg, 'fire', armorPen, g.id, hitOpts);
             }
           }
         }
@@ -3776,6 +3882,8 @@ export class Game {
       controlMult,
       lordMult,
       abyssMarkDuration: solo?.abyssMarkDuration,
+      abyssMarkShare: solo?.abyssMarkShare,
+      shockCritBonus: solo?.shockCritBonus,
       poisonTrueDamage: titan?.poisonTrueDamage,
       poisonLowHpThreshold: titan?.poisonLowHpThreshold,
       poisonLowHpMult: titan?.poisonLowHpMult,
@@ -3873,6 +3981,7 @@ export class Game {
       allowThermalShockShatter: true,
       allowRotBurst: p.element === 'dark',
       abyssMarkDuration: meta?.abyssMarkDuration,
+      abyssMarkShare: meta?.abyssMarkShare,
       burnDps: p.burnDps > 0 ? p.burnDps : undefined,
       burnDuration: p.burnDuration > 0 ? p.burnDuration : undefined,
       maxBurnRank: p.maxBurnRank,
@@ -3890,6 +3999,7 @@ export class Game {
       slowDuration: p.slowDuration > 0 ? p.slowDuration : undefined,
       freezeChance: p.freezeChance > 0 ? p.freezeChance : undefined,
       freezeDuration: p.freezeDuration > 0 ? p.freezeDuration : undefined,
+      shockCritBonus: meta?.shockCritBonus,
       rootPoisonStacks: p.rootPoisonStacks,
       rootDuration: p.rootDuration,
       rootCooldown: p.rootCooldown,
@@ -3898,7 +4008,7 @@ export class Game {
     };
 
     if (p.puddleDuration > 0 && p.puddleRadius > 0) {
-      this.groundPuddles.push({
+      this.pushGroundPuddle({
         x: target.x,
         y: target.y,
         radius: p.puddleRadius,
@@ -3917,10 +4027,10 @@ export class Game {
     // Dark R6 & Erebus VII Singularity Ult on impact
     if (p.isUltimate && p.element === 'dark') {
       const ultRadius = meta?.ultAoeRadius ?? (p.titanId === 'dark' ? 185 : 145);
-      const pullback = meta?.ultPullBackDist ?? (p.titanId === 'dark' ? 65 : 42);
+      const pullback = meta?.ultPullBackDist ?? (p.titanId === 'dark' ? 60 : 42);
       const isErebusUlt = Boolean(meta?.ultTrueDamage);
       const ultDmg = isErebusUlt
-        ? Math.round((meta?.ultTrueDamage ?? 4400) * (meta?.lordMult ?? 1))
+        ? Math.round((meta?.ultTrueDamage ?? 6600) * (meta?.lordMult ?? 1))
         : Math.round(p.damage * (meta?.ultBonusMult ?? 2.0));
 
       audioEngine.playSfx('sfx_explosion_impact', { x: target.x, volume: 0.95, playbackRate: 0.72, cooldownMs: 55 });
@@ -3933,7 +4043,7 @@ export class Game {
         if (this.isEnemyAlive(e) && Math.hypot(e.x - target.x, e.y - target.y) <= ultRadius) {
           this.applyDirectAttackHit(e, ultDmg, 'dark', 1.0, p.sourceGuardianId, {
             ...hitOpts,
-            bossBonusMult: isErebusUlt ? undefined : hitOpts.bossBonusMult,
+            bossBonusMult: isErebusUlt ? 1.25 : hitOpts.bossBonusMult,
             pullBackDist: pullback,
             pullBackBossDist: undefined,
           });
@@ -4063,7 +4173,7 @@ export class Game {
     if (hasSporeReaction || isWildfireInfected) {
       const detRadius = Math.max(120, meta?.wildfireDetonateRadius ?? 120);
       const baseSporeDmg = 40 + 25 * (enemy.maxBurnRank ?? 1);
-      const detDmg = Math.max(baseSporeDmg, enemy.wildfireDetonateDamage);
+      const detDmgBase = Math.max(baseSporeDmg, enemy.wildfireDetonateDamage);
       const ownerId = meta?.burnOwnerId ?? meta?.poisonOwnerId;
       const spreadPoisonDps = enemy.poisonDps > 0 ? enemy.poisonDps : 8;
       const spreadBurnDps = enemy.burnDps;
@@ -4077,6 +4187,7 @@ export class Game {
       this.vfx.push({ kind: 'explosion_fire', x: enemy.x, y: enemy.y, size: detRadius * 1.1, t: 0, duration: 0.42 });
       this.addFloatingText('ВЗРЫВ СПОР!', enemy.x, enemy.y - 72, '#ff8e3b', 28);
       this.registerFieldReaction('ВЗРЫВ СПОР', '#ff8e3b', enemy.x, enemy.y - 50);
+      const detDmg = Math.round(detDmgBase * this.getReactionComboMult());
       const affectedNeighbors = this.enemies.filter(
         (near) =>
           near.id !== enemy.id &&
@@ -4175,9 +4286,9 @@ export class Game {
     if (enemy.kind === 'slime' && element === 'fire') mult *= 1.25;
     if (enemy.kind === 'imp' && (element === 'water' || element === 'light')) mult *= 1.25;
 
-    // Reaction 4: Abyssal Shatter (+25% incoming damage from ALL attacks)
+    // Reaction 4: Abyssal Shatter (+25% incoming damage from ALL attacks, scaled by combo)
     if ((enemy.shatterTimer ?? 0) > 0) {
-      mult *= 1.25;
+      mult *= 1 + 0.25 * this.getReactionComboMult();
     }
 
     // Reaction 1: Thermal Shock (+35% damage + 95px ice shatter when frozen)
@@ -4271,9 +4382,9 @@ export class Game {
         this.vfx.push({ kind: 'splash_water', x: enemy.x, y: enemy.y, size: 95, t: 0, duration: 0.35 });
         this.addFloatingText('ТЕРМОШОК!', enemy.x, enemy.y - 84, '#ffaa3b', 28);
         this.registerFieldReaction('ТЕРМОШОК', '#ffaa3b', enemy.x, enemy.y - 50);
-        const shatterDmg = Math.max(1, Math.round(rawDamage * 0.5));
+        const shatterDmg = Math.max(1, Math.round(rawDamage * 0.5 * this.getReactionComboMult()));
         for (const near of [...this.enemies]) {
-          if (this.isEnemyAlive(near) && Math.hypot(near.x - enemy.x, near.y - enemy.y) <= 95) {
+          if (near.id !== enemy.id && this.isEnemyAlive(near) && Math.hypot(near.x - enemy.x, near.y - enemy.y) <= 95) {
             this.damageEnemy(near, shatterDmg, 'water', 0, false, sourceGuardianId, { skipThermalShock: true });
           }
         }
@@ -4290,7 +4401,8 @@ export class Game {
     this.creditGuardianDamage(sourceGuardianId, actualDamage);
 
     if (!opts?.skipAbyssAccum && (enemy.abyssMarkTimer ?? 0) > 0 && actualDamage > 0) {
-      enemy.abyssMarkDamage = (enemy.abyssMarkDamage ?? 0) + actualDamage * 0.15;
+      const share = this.enemyCombatMeta.get(enemy.id)?.abyssMarkShare ?? 0.15;
+      enemy.abyssMarkDamage = (enemy.abyssMarkDamage ?? 0) + actualDamage * share;
     }
 
     if (triggerRecoil || effective >= 45) {
@@ -4320,9 +4432,9 @@ export class Game {
       this.vfx.push({ kind: 'splash_water', x: enemy.x, y: enemy.y, size: 95, t: 0, duration: 0.35 });
       this.addFloatingText('ТЕРМОШОК!', enemy.x, enemy.y - 84, '#ffaa3b', 28);
       this.registerFieldReaction('ТЕРМОШОК', '#ffaa3b', enemy.x, enemy.y - 50);
-      const shatterDmg = Math.max(1, Math.round(rawDamage * 0.5));
+      const shatterDmg = Math.max(1, Math.round(rawDamage * 0.5 * this.getReactionComboMult()));
       for (const near of [...this.enemies]) {
-        if (this.isEnemyAlive(near) && Math.hypot(near.x - enemy.x, near.y - enemy.y) <= 95) {
+        if (near.id !== enemy.id && this.isEnemyAlive(near) && Math.hypot(near.x - enemy.x, near.y - enemy.y) <= 95) {
           this.damageEnemy(near, shatterDmg, 'water', 0, false, sourceGuardianId, { skipThermalShock: true });
         }
       }
@@ -4557,6 +4669,9 @@ export class Game {
       if ((e.shockTimer ?? 0) > 0) e.shockTimer = Math.max(0, (e.shockTimer ?? 0) - dt);
       if ((e.shatterTimer ?? 0) > 0) e.shatterTimer = Math.max(0, (e.shatterTimer ?? 0) - dt);
       if ((e.freezeBossCooldown ?? 0) > 0) e.freezeBossCooldown = Math.max(0, (e.freezeBossCooldown ?? 0) - dt);
+      if ((e.rotBurstCooldown ?? 0) > 0) e.rotBurstCooldown = Math.max(0, (e.rotBurstCooldown ?? 0) - dt);
+      if ((e.pullBackBossCooldown ?? 0) > 0) e.pullBackBossCooldown = Math.max(0, (e.pullBackBossCooldown ?? 0) - dt);
+      if ((e.bossCcImmuneToastCd ?? 0) > 0) e.bossCcImmuneToastCd = Math.max(0, (e.bossCcImmuneToastCd ?? 0) - dt);
       if ((e.healBlockTimer ?? 0) > 0) e.healBlockTimer = Math.max(0, (e.healBlockTimer ?? 0) - dt);
       if ((e.brittleTimer ?? 0) > 0) {
         e.brittleTimer = Math.max(0, (e.brittleTimer ?? 0) - dt);
@@ -4567,7 +4682,20 @@ export class Game {
       if ((e.abyssMarkTimer ?? 0) > 0) {
         e.abyssMarkTimer = Math.max(0, (e.abyssMarkTimer ?? 0) - dt);
         if (e.abyssMarkTimer <= 0) {
+          const markBurst = Math.round(e.abyssMarkDamage ?? 0);
           e.abyssMarkDamage = 0;
+          if (markBurst > 0 && this.isEnemyAlive(e)) {
+            const markMeta = this.enemyCombatMeta.get(e.id);
+            this.addFloatingText(`💀 МЕТКА -${markBurst}`, e.x, e.y - 84, '#d48cff', 26);
+            this.vfx.push({ kind: 'ring', x: e.x, y: e.y, color: '#b05cff', size: 90, t: 0, duration: 0.34 });
+            this.damageEnemy(e, markBurst, 'dark', 1.0, false, markMeta?.abyssMarkOwnerId, {
+              skipAbyssAccum: true,
+              skipThermalShock: true,
+            });
+            if (!this.isEnemyAlive(e)) {
+              continue;
+            }
+          }
         }
       }
 
@@ -5014,9 +5142,10 @@ export class Game {
         return;
       }
 
-      // Wave Telegraph Pill (call next wave early for +15 gold)
+      // Wave Telegraph Pill (call next wave early for +15 gold once current wave is cleared)
       if (
         this.waitingNextWave &&
+        this.enemies.length === 0 &&
         this.waveIndex < WAVES.length - 1 &&
         this.hitRect(p, this.waveTelegraphRect)
       ) {
@@ -5467,7 +5596,11 @@ export class Game {
     const cx = GAME_WIDTH * 0.5;
     // Shift safely below titanAwakenedBanner (y=285..405) when both are active
     const cy = this.titanAwakenedBanner ? 448 : 295;
-    const text = `⚡ COMBO ×${cb.count} · ${cb.title}`;
+    const bonusPct = Math.round(
+      Math.min(REACTION_COMBO_MAX_BONUS, Math.max(0, cb.count - 1) * REACTION_COMBO_BONUS_PER_STACK) * 100
+    );
+    const bonusTag = bonusPct > 0 ? ` (+${bonusPct}%)` : '';
+    const text = `⚡ COMBO ×${cb.count}${bonusTag} · ${cb.title}`;
 
     ctx.save();
     ctx.globalAlpha = fadeOut;
@@ -6278,20 +6411,38 @@ export class Game {
       if (elapsed < antDur + actDur) return 10 + Math.floor(Math.min(0.9999, (elapsed - antDur) / Math.max(0.01, actDur)) * 4);
       return 14 + Math.floor(Math.min(0.9999, (elapsed - antDur - actDur) / Math.max(0.01, recDur)) * 4);
     }
-    if (g.blinkRemaining > 0) return 5;
-    const idleSeq = [0, 1, 2, 3, 4, 1];
-    return idleSeq[Math.floor(g.idlePhase * 7) % idleSeq.length];
+    const titanSpec = this.getGuardianTitanSpec(g);
+    const profile = getRankIdleProfile(g.rank, Boolean(titanSpec?.isPrimordialAbsolute));
+    const hasBlinkFrame5 =
+      g.rank === 7 && (titanSpec?.id === 'fire_water' || titanSpec?.id === 'light_dark');
+    return resolveT2IdleFrame(
+      g.idlePhase,
+      g.idleOffset,
+      g.blinkRemaining,
+      hasBlinkFrame5,
+      profile.breathPeriod
+    );
   }
 
   private resolveGuardianCombatFrame(g: Guardian, t2Idx: number): SpriteAsset | null {
     if (g.rank === 7) {
       const titanSpec = this.getGuardianTitanSpec(g);
       if (titanSpec) {
+        if (this.assets.dedicatedT2Ids.has(titanSpec.id)) {
+          const dedicatedFrames = this.assets.dragonsT2Anim[titanSpec.id];
+          return dedicatedFrames?.[t2Idx] ?? dedicatedFrames?.[0] ?? null;
+        }
         if (titanSpec.isHybrid) {
           const mergeFrames = this.assets.mergesAnim[titanSpec.mergeKey];
           if (mergeFrames && mergeFrames.length > 0) {
-            const mappedIdx =
-              Game.HYBRID_MERGE_COMBAT_MAP[t2Idx % Game.HYBRID_MERGE_COMBAT_MAP.length] ?? 15;
+            const isIdleState = g.attackAnimTimer <= 0 && this.status !== 'victory';
+            const mappedIdx = isIdleState
+              ? resolveHybridMergeIdleFrame(
+                  g.idlePhase,
+                  g.idleOffset,
+                  getRankIdleProfile(7, false).breathPeriod
+                )
+              : (Game.HYBRID_MERGE_COMBAT_MAP[t2Idx % Game.HYBRID_MERGE_COMBAT_MAP.length] ?? 15);
             return mergeFrames[Math.min(mergeFrames.length - 1, mappedIdx)] ?? mergeFrames[0];
           }
           const fallbackFrames = this.assets.dragonsT2Anim[titanSpec.id];
@@ -6305,19 +6456,25 @@ export class Game {
     return soloFrames?.[t2Idx] ?? soloFrames?.[0] ?? null;
   }
 
-  private resolveTitanPortraitFrame(spec: TitanSpec, idleFrameIdx: number): SpriteAsset | null {
+  private resolveTitanPortraitFrame(spec: TitanSpec, seedOffset = 0): SpriteAsset | null {
+    if (this.assets.dedicatedT2Ids.has(spec.id)) {
+      const frameIdx = resolveCodexIdleFrame(this.totalTime, false, seedOffset);
+      const dedicatedFrames = this.assets.dragonsT2Anim[spec.id];
+      return dedicatedFrames?.[frameIdx] ?? dedicatedFrames?.[0] ?? null;
+    }
     if (spec.isHybrid) {
       const mergeFrames = this.assets.mergesAnim[spec.mergeKey];
       if (mergeFrames && mergeFrames.length > 0) {
-        const mappedIdx =
-          Game.HYBRID_MERGE_COMBAT_MAP[idleFrameIdx % Game.HYBRID_MERGE_COMBAT_MAP.length] ?? 15;
+        const mappedIdx = resolveCodexIdleFrame(this.totalTime, true, seedOffset);
         return mergeFrames[Math.min(mergeFrames.length - 1, mappedIdx)] ?? mergeFrames[0];
       }
+      const frameIdx = resolveCodexIdleFrame(this.totalTime, false, seedOffset);
       const fallback = this.assets.dragonsT2Anim[spec.id];
-      return fallback?.[idleFrameIdx] ?? fallback?.[0] ?? null;
+      return fallback?.[frameIdx] ?? fallback?.[0] ?? null;
     }
+    const frameIdx = resolveCodexIdleFrame(this.totalTime, false, seedOffset);
     const absFrames = this.assets.dragonsT2Anim[spec.primaryElement];
-    return absFrames?.[idleFrameIdx] ?? absFrames?.[0] ?? null;
+    return absFrames?.[frameIdx] ?? absFrames?.[0] ?? null;
   }
 
   private drawDarkStonePedestal(
@@ -6558,7 +6715,8 @@ export class Game {
     ctx.save();
     ctx.translate(x, y);
     if (scale !== 1) ctx.scale(scale, scale);
-    const pulse = 1 + Math.sin(this.totalTime * 3.4) * 0.05;
+    const profile = getRankIdleProfile(7, true);
+    const pulse = 1 + Math.sin(this.totalTime * 1.6) * 0.035;
 
     // Additive luminous plasma core & wing glow behind dragon
     ctx.save();
@@ -6592,8 +6750,8 @@ export class Game {
     ctx.restore();
 
     // Counter-rotating concentric astrolabe rings
-    const rotA = this.totalTime * 0.85;
-    const rotB = -this.totalTime * 1.15;
+    const rotA = this.totalTime * profile.astrolabeOuterSpeed;
+    const rotB = this.totalTime * profile.astrolabeInnerSpeed;
     ctx.shadowColor = secondaryColor;
     ctx.shadowBlur = 14;
 
@@ -6936,19 +7094,25 @@ export class Game {
     }
 
     const isAttacking = g.attackAnimTimer > 0;
+    const profile = getRankIdleProfile(g.rank, Boolean(titanSpec?.isPrimordialAbsolute));
     const recoilScale = 1 + g.recoil * 0.05;
-    const breathe = Math.sin(this.totalTime * 2.6 + g.idlePhase) * 0.022;
+    const rawBreathWave =
+      isAttacking || isDragged || isArcing
+        ? 0
+        : evaluateBreathWave(g.idlePhase, g.idleOffset, profile.breathPeriod);
+    const blend = Math.max(0, Math.min(1, g.idleBlend ?? 1));
+    const smoothBlend = blend * blend * (3 - 2 * blend);
+    const breathWave = rawBreathWave * smoothBlend;
     const springSx = g.animScaleX ?? 1;
     const springSy = g.animScaleY ?? 1;
     const dragScale = isDragged ? 1.08 : 1;
-    const finalSx = recoilScale * springSx * (1 + breathe) * dragScale;
-    const finalSy = recoilScale * springSy * (1 - breathe) * dragScale;
+    const finalSx = recoilScale * springSx * (1 + breathWave * profile.breathAmpX) * dragScale;
+    const finalSy = recoilScale * springSy * (1 + breathWave * profile.breathAmpY) * dragScale;
 
-    const hoverWave = Math.sin(this.totalTime * 2.2 + g.idlePhase);
-    const hoverY = g.rank >= 3 && !isDragged && !isArcing ? hoverWave * 6.5 : 0;
+    const hoverY = !isDragged && !isArcing && profile.hoverAmpY > 0 ? -breathWave * profile.hoverAmpY : 0;
     const jumpY = (this.status === 'victory' ? Math.abs(Math.sin(g.victoryJumpPhase)) * -26 : 0) + hoverY;
 
-    // Detached/dynamic ground contact shadow (shrunk while dragged, projected while arcing, inversely pulsing for winged hover)
+    // Detached/dynamic ground contact shadow (shrunk while dragged, projected while arcing, grounded for standing dragons)
     const baseShadowRx = g.rank >= 5 ? 50 : g.rank >= 3 ? 44 : 38;
     const baseShadowRy = g.rank >= 5 ? 20 : g.rank >= 3 ? 17 : 15;
     if (isDragged) {
@@ -6968,7 +7132,7 @@ export class Game {
       ctx.fill();
       ctx.restore();
     } else if (g.rank >= 3) {
-      const shadowPulse = 1 + hoverWave * 0.08;
+      const shadowPulse = profile.hoverAmpY > 0 ? 1 - breathWave * 0.05 : 1;
       ctx.save();
       ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
       ctx.beginPath();
@@ -6993,13 +7157,13 @@ export class Game {
       const rx = g.rank === 5 ? 66 : g.rank === 6 ? 74 : 82;
       const ry = g.rank === 5 ? 21 : g.rank === 6 ? 24 : 27;
       const centerY = (g.rank === 5 ? y - 62 : g.rank === 6 ? y - 68 : y - 74) + jumpY;
-      const speed = g.rank === 5 ? 1.9 : g.rank === 6 ? 2.2 : 2.4;
+      const speed = profile.orbitalSpeed;
       const baseSize = g.rank === 5 ? 13 : g.rank === 6 ? 15 : 17;
       const pColor = titanSpec?.color ?? elColor;
       const sColor = titanSpec?.secondaryColor ?? '#fff3b0';
 
       for (let k = 0; k < count; k++) {
-        const theta = this.totalTime * speed + g.idlePhase + (k * Math.PI * 2) / count;
+        const theta = this.totalTime * speed + g.idleOffset + (k * Math.PI * 2) / count;
         const sinVal = Math.sin(theta);
         const cosVal = Math.cos(theta);
         const depthScale = 0.82 + ((sinVal + 1) * 0.5) * 0.28;
@@ -7081,8 +7245,9 @@ export class Game {
         const atkSeq = [4, 5, 6, 7, 8, 9, 10, 11];
         const dur = g.attackAnimDuration > 0 ? g.attackAnimDuration : 0.48;
         fIdx = atkSeq[Math.floor(Math.max(0, Math.min(0.9999, 1 - g.attackAnimTimer / dur)) * 8)];
-      } else if (g.blinkRemaining > 0) fIdx = 3;
-      else fIdx = [0, 1, 2, 1][Math.floor(g.idlePhase * 6) % 4];
+      } else {
+        fIdx = resolveT1IdleFrame(g.idlePhase, g.idleOffset, g.blinkRemaining);
+      }
 
       const cellH = g.rank === 2 ? 172 : 154;
       this.drawGridFrame(animT1[fIdx], x, y + 12 + jumpY, cellH, g.flipX, isDragged ? dragTilt : 0, finalSx, finalSy);
@@ -7098,7 +7263,7 @@ export class Game {
 
     // Rank 6 Floating Golden Crown above head
     if (g.rank === 6) {
-      const crownBob = Math.sin(this.totalTime * 3.2 + g.idlePhase) * 4;
+      const crownBob = Math.sin(this.totalTime * profile.crownBobSpeed + g.idleOffset) * profile.crownBobAmp;
       this.drawGoldenCrown(x, y - 156 + jumpY + crownBob, elColor);
     }
 
@@ -7195,6 +7360,24 @@ export class Game {
 
     if (e.deathTimer > 0 || e.attackingBase) return;
 
+    if ((e.abyssMarkTimer ?? 0) > 0) {
+      const markPulse = 1 + Math.sin(this.totalTime * 7 + e.id) * 0.1;
+      const markCy = e.y - targetCellH * 0.42;
+      const mr = (e.kind.includes('golem') ? 22 : 15) * markPulse;
+      ctx.save();
+      ctx.strokeStyle = '#d48cff';
+      ctx.lineWidth = 2.8;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(e.x, markCy - mr);
+      ctx.lineTo(e.x + mr * 0.72, markCy);
+      ctx.lineTo(e.x, markCy + mr);
+      ctx.lineTo(e.x - mr * 0.72, markCy);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if ((e.rootTimer ?? 0) > 0) {
       ctx.save();
       ctx.strokeStyle = '#42d65c';
@@ -7266,10 +7449,17 @@ export class Game {
       ctx.restore();
     }
 
+    if ((e.abyssMarkTimer ?? 0) > 0 && (e.abyssMarkDamage ?? 0) >= 20) {
+      const markVal = Math.round(e.abyssMarkDamage ?? 0);
+      const tagY = (hasShield ? barY - 30 : barY - 17) - (statusDots.length > 0 ? 10 : 0);
+      this.drawOutlinedText(`💀${markVal}`, e.x, tagY, '#e2a3ff', 14, 'center');
+    }
+
     if (e.isCommander && e.commanderAura) {
       const badge = e.commanderAura === 'haste' ? '⚡' : '💚';
       const badgeColor = e.commanderAura === 'haste' ? '#ffe55c' : '#6bff95';
-      const cmdY = (hasShield ? barY - 14 : barY) - (statusDots.length > 0 ? 18 : 6);
+      const markOffset = (e.abyssMarkTimer ?? 0) > 0 && (e.abyssMarkDamage ?? 0) >= 20 ? 16 : 0;
+      const cmdY = (hasShield ? barY - 14 : barY) - (statusDots.length > 0 ? 18 : 6) - markOffset;
       this.drawOutlinedText(badge, e.x, cmdY, badgeColor, 22, 'center');
     }
   }
@@ -7523,16 +7713,24 @@ export class Game {
         parts.push('🛡️');
       }
 
+      const waveCleared = this.enemies.length === 0;
       const pulseGlow = 0.7 + Math.sin(this.totalTime * 6) * 0.3;
       ctx.save();
       const wGrad = ctx.createLinearGradient(wp.x, wp.y, wp.x, wp.y + wp.h);
-      wGrad.addColorStop(0, '#2e4a2b');
-      wGrad.addColorStop(1, '#1a2b1a');
+      if (waveCleared) {
+        wGrad.addColorStop(0, '#2e4a2b');
+        wGrad.addColorStop(1, '#1a2b1a');
+      } else {
+        wGrad.addColorStop(0, '#282522');
+        wGrad.addColorStop(1, '#191715');
+      }
       ctx.fillStyle = wGrad;
-      ctx.strokeStyle = '#ffe55c';
-      ctx.lineWidth = 3.5;
-      ctx.shadowColor = `rgba(255, 229, 92, ${pulseGlow})`;
-      ctx.shadowBlur = 12;
+      ctx.strokeStyle = waveCleared ? '#ffe55c' : '#8a7c66';
+      ctx.lineWidth = waveCleared ? 3.5 : 2.5;
+      if (waveCleared) {
+        ctx.shadowColor = `rgba(255, 229, 92, ${pulseGlow})`;
+        ctx.shadowBlur = 12;
+      }
       ctx.beginPath();
       ctx.roundRect(wp.x, wp.y, wp.w, wp.h, 16);
       ctx.fill();
@@ -7544,21 +7742,45 @@ export class Game {
         wp.x + 16,
         wp.y + 30,
         wp.w - 32,
-        '#ffe89c',
+        waveCleared ? '#ffe89c' : '#d8ccb4',
         18,
         'left'
       );
-      const timeLabel =
-        this.enemies.length === 0 ? `${Math.max(0, this.betweenWaveTimer).toFixed(1)}с` : 'в бою';
-      this.drawOutlinedText(
-        `▶ СЕЙЧАС +${EARLY_WAVE_BONUS}🪙`,
-        wp.x + 16,
-        wp.y + 58,
-        '#73ff9d',
-        19,
-        'left'
-      );
-      this.drawOutlinedText(timeLabel, wp.x + wp.w - 16, wp.y + 58, '#d9e8c5', 16, 'right');
+      if (waveCleared) {
+        this.drawOutlinedText(
+          `▶ СЕЙЧАС +${EARLY_WAVE_BONUS}🪙`,
+          wp.x + 16,
+          wp.y + 58,
+          '#73ff9d',
+          19,
+          'left'
+        );
+        this.drawOutlinedText(
+          `${Math.max(0, this.betweenWaveTimer).toFixed(1)}с`,
+          wp.x + wp.w - 16,
+          wp.y + 58,
+          '#d9e8c5',
+          16,
+          'right'
+        );
+      } else {
+        this.drawOutlinedText(
+          '⏳ Завершите волну…',
+          wp.x + 16,
+          wp.y + 58,
+          '#b8aa94',
+          17,
+          'left'
+        );
+        this.drawOutlinedText(
+          `${this.enemies.length} в бою`,
+          wp.x + wp.w - 16,
+          wp.y + 58,
+          '#c9b89c',
+          15,
+          'right'
+        );
+      }
     }
 
     // Boss HP Bar when a Golem Boss is alive
@@ -8765,9 +8987,6 @@ export class Game {
     drawTab(this.bookTabTitansRect, '✦ ТИТАНЫ 5×5', this.dragonBookTab === 'titans');
     drawTab(this.bookTabSoloRect, '🐉 СТИХИИ I–VI & РЕАКЦИИ', this.dragonBookTab === 'solo');
 
-    const idleSeq = [0, 1, 2, 3, 4, 1];
-    const idleFrameIdx = idleSeq[Math.floor(this.totalTime * 7) % idleSeq.length];
-
     if (this.dragonBookTab === 'titans') {
       // Column & Row headers for 5x5 Elemental Synthesis Matrix
       for (let i = 0; i < ELEMENT_ORDER.length; i++) {
@@ -8809,7 +9028,7 @@ export class Game {
         ctx.fill();
         ctx.stroke();
 
-        const spr = this.resolveTitanPortraitFrame(spec, idleFrameIdx);
+        const spr = this.resolveTitanPortraitFrame(spec, cell.row * 1.1 + cell.col * 0.7);
         if (spr) {
           ctx.save();
           if (!isUnlocked) {
@@ -8875,7 +9094,7 @@ export class Game {
       ctx.fill();
       ctx.stroke();
 
-      const selSpr = this.resolveTitanPortraitFrame(sel, idleFrameIdx);
+      const selSpr = this.resolveTitanPortraitFrame(sel, 0);
       if (selSpr) {
         ctx.save();
         if (!selUnlocked) {
@@ -9029,11 +9248,13 @@ export class Game {
         // Sprite preview on left
         if (rank <= 2) {
           const t1 = this.assets.guardiansT1Anim[activeEl];
-          const spr = t1?.[idx % 3] ?? t1?.[0];
+          const t1FrameIdx = resolveT1IdleFrame(this.totalTime, idx * 1.3, 0);
+          const spr = t1?.[t1FrameIdx] ?? t1?.[0];
           if (spr) this.drawGridFrame(spr, cx + 56, cy + 160, rank === 2 ? 124 : 110, false);
         } else {
           const t2 = this.assets.dragonsT2Anim[activeEl];
-          const spr = t2?.[idleFrameIdx] ?? t2?.[0];
+          const t2FrameIdx = resolveCodexIdleFrame(this.totalTime, false, idx * 1.3);
+          const spr = t2?.[t2FrameIdx] ?? t2?.[0];
           if (spr) this.drawGridFrame(spr, cx + 56, cy + 166, rank === 6 ? 140 : 128, false);
         }
         this.drawOutlinedText(
@@ -9266,7 +9487,7 @@ export class Game {
       this.drawOutlinedText('✓ ВЫБРАН', hc.x + hc.w - 28, hc.y + 52, '#ffe55c', 22, 'right');
     }
     this.drawOutlinedText(
-      '❤️ 15 HP · Враги: 1.45× HP, 1.12× скорость · Щиты В7+ · Командиры',
+      '❤️ 15 HP · Враги: 1.38× HP, 1.12× скорость · Щиты В7+ · Командиры',
       hc.x + 28,
       hc.y + 104,
       '#f2e4cc',

@@ -38,6 +38,7 @@ export interface GameAssets {
 
   // Multi-frame 6x3 animation sheets (18 frames each, baseline anchor 0.5, 0.88)
   dragonsT2Anim: Record<DragonT2Id, SpriteAsset[]>;
+  dedicatedT2Ids: Set<DragonT2Id>;
   mergesAnim: Record<MergeKey, SpriteAsset[]>;
 
   enemies: Record<EnemyKind, SpriteAsset>;
@@ -460,6 +461,9 @@ export async function loadAllAssets(): Promise<GameAssets> {
     light: SpriteSheetAutoSlicer.sliceGrid(sheetDragonLight, 4, 3),
     dark: SpriteSheetAutoSlicer.sliceGrid(sheetDragonDark, 4, 3),
   };
+  for (const frames of Object.values(guardiansT1Anim)) {
+    SpriteSheetAutoSlicer.stabilizeIdleAnchors(frames, [0, 1, 2, 3]);
+  }
 
   const eggUniversalAnim = SpriteSheetAutoSlicer.sliceGrid(sheetEggUniversal, 4, 3);
   const eggsAnim: Record<ElementType, SpriteAsset[]> = {
@@ -478,6 +482,9 @@ export async function loadAllAssets(): Promise<GameAssets> {
     stone_golem: SpriteSheetAutoSlicer.sliceGrid(sheetEnemyStoneGolem, 4, 3),
     magma_golem: SpriteSheetAutoSlicer.sliceGrid(sheetEnemyMagmaGolem, 4, 3),
   };
+  for (const heavyKind of ['shield_knight', 'stone_golem', 'magma_golem'] as const) {
+    SpriteSheetAutoSlicer.stabilizeIdleAnchors(enemiesAnim[heavyKind], [0, 1, 2, 3, 4, 5, 6, 7, 8], 0.05, 0.025);
+  }
 
   // 05_enemies_sheet.png (2x2) & 13_enemies_extra_sheet.png (4x2) — legacy fallback
   const en = SpriteSheetAutoSlicer.sliceGrid(sheet05, 2, 2);
@@ -517,14 +524,18 @@ export async function loadAllAssets(): Promise<GameAssets> {
     const raw = mergeRawImages[idx];
     if (raw) {
       mergesAnim[key] = SpriteSheetAutoSlicer.sliceGrid(raw, 6, 3, 14, 0.5, 0.88);
+      SpriteSheetAutoSlicer.stabilizeIdleAnchors(mergesAnim[key], [15, 16, 17]);
     }
   });
 
   const dragonsT2Anim = {} as Record<DragonT2Id, SpriteAsset[]>;
+  const dedicatedT2Ids = new Set<DragonT2Id>();
   ALL_T2_IDS.forEach((id, idx) => {
     const raw = t2RawImages[idx];
     if (raw) {
       dragonsT2Anim[id] = SpriteSheetAutoSlicer.sliceGrid(raw, 6, 3, 16, 0.5, 0.88);
+      dedicatedT2Ids.add(id);
+      SpriteSheetAutoSlicer.stabilizeIdleAnchors(dragonsT2Anim[id], [0, 1, 2, 3, 4, 5]);
     }
   });
 
@@ -596,6 +607,7 @@ export async function loadAllAssets(): Promise<GameAssets> {
     enemiesAnim,
     enemyBoarAnimFrames,
     dragonsT2Anim,
+    dedicatedT2Ids,
     mergesAnim,
     enemies,
     enemiesWalk2,

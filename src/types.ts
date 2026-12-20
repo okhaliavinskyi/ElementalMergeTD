@@ -72,8 +72,10 @@ export interface Guardian {
   t2RecoverDur?: number;
   shotsFired: number;
   idlePhase: number;
+  idleOffset: number;
   blinkTimer: number;
   blinkRemaining: number;
+  doubleBlinkQueued?: boolean;
   flipX: boolean;
   recoil: number;
   victoryJumpPhase: number;
@@ -88,6 +90,7 @@ export interface Guardian {
   animScaleY?: number;
   swapArc?: { fromX: number; fromY: number; toX: number; toY: number; t: number; duration: number };
   spawnPopTimer?: number;
+  idleBlend?: number;
 }
 
 export interface MergeVfxEntity {
@@ -176,6 +179,9 @@ export interface Enemy {
   displayHp?: number;
   displayShieldHp?: number;
   squashTimer?: number;
+  rotBurstCooldown?: number;
+  pullBackBossCooldown?: number;
+  bossCcImmuneToastCd?: number;
 }
 
 export interface Projectile {

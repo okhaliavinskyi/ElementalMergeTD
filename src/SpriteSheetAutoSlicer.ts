@@ -183,6 +183,116 @@ export class SpriteSheetAutoSlicer {
   }
 
   /**
+   * Aligns idle/walk animation frames so each frame's bottom foot-band centroid sits at the exact
+   * same offset from (x, y) as the first valid reference frame in `idleIndices`.
+   * Per-frame adjustments are clamped in source-cell fractions (defaults: X in [-0.09, 0.09], Y in [-0.04, 0.04]).
+   */
+  static stabilizeIdleAnchors(
+    frames: SpriteAsset[],
+    idleIndices: number[],
+    maxDxSrc = 0.09,
+    maxDySrc = 0.04
+  ): void {
+    interface FootMetrics {
+      footCenterX: number;
+      footBottomY: number;
+    }
+
+    const measureFoot = (frame: SpriteAsset): FootMetrics | null => {
+      const w = frame.width;
+      const h = frame.height;
+      if (w <= 0 || h <= 0) return null;
+      const ctx = frame.canvas.getContext('2d');
+      if (!ctx) return null;
+      const data = ctx.getImageData(0, 0, w, h).data;
+
+      let minX = w;
+      let maxX = -1;
+      let minY = h;
+      let maxY = -1;
+
+      for (let y = 0; y < h; y++) {
+        const rowOffset = y * w * 4;
+        for (let x = 0; x < w; x++) {
+          if (data[rowOffset + x * 4 + 3] > 32) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      if (maxY < minY || maxX < minX) return null;
+
+      const bandHeight = Math.max(4, Math.floor((maxY - minY) * 0.12));
+      const bandStartY = Math.max(minY, maxY - bandHeight);
+      let sumX = 0;
+      let count = 0;
+
+      for (let y = bandStartY; y <= maxY; y++) {
+        const rowOffset = y * w * 4;
+        for (let x = 0; x < w; x++) {
+          if (data[rowOffset + x * 4 + 3] > 48) {
+            sumX += x;
+            count++;
+          }
+        }
+      }
+
+      const footCenterX = count > 0 ? sumX / count : (minX + maxX) * 0.5;
+      return { footCenterX, footBottomY: maxY };
+    };
+
+    let refFrame: SpriteAsset | null = null;
+    let refMetrics: FootMetrics | null = null;
+    const measured: Array<{ frame: SpriteAsset; metrics: FootMetrics }> = [];
+
+    for (const idx of idleIndices) {
+      if (idx < 0 || idx >= frames.length) continue;
+      const frame = frames[idx];
+      if (!frame) continue;
+      const metrics = measureFoot(frame);
+      if (!metrics) continue;
+      if (!refFrame) {
+        refFrame = frame;
+        refMetrics = metrics;
+      }
+      measured.push({ frame, metrics });
+    }
+
+    if (!refFrame || !refMetrics) return;
+
+    const refSrcW = refFrame.sourceWidth ?? refFrame.width;
+    const refSrcH = refFrame.sourceHeight ?? refFrame.height;
+    const refOrigAnchorX = refFrame.anchorX ?? 0.5;
+    const refOrigAnchorY = refFrame.anchorY ?? 0.9;
+    const refFootOffsetFromAnchorX =
+      (refMetrics.footCenterX - refFrame.width * refOrigAnchorX) / refSrcW;
+    const refFootOffsetFromAnchorY =
+      (refMetrics.footBottomY - refFrame.height * refOrigAnchorY) / refSrcH;
+
+    for (const { frame, metrics } of measured) {
+      const srcW = frame.sourceWidth ?? frame.width;
+      const srcH = frame.sourceHeight ?? frame.height;
+      const origAnchorX = frame.anchorX ?? 0.5;
+      const origAnchorY = frame.anchorY ?? 0.9;
+
+      const desiredAnchorX = (metrics.footCenterX - refFootOffsetFromAnchorX * srcW) / frame.width;
+      const desiredAnchorY = (metrics.footBottomY - refFootOffsetFromAnchorY * srcH) / frame.height;
+
+      const dxSrc = ((desiredAnchorX - origAnchorX) * frame.width) / srcW;
+      const dySrc = ((desiredAnchorY - origAnchorY) * frame.height) / srcH;
+
+      const clampedDxSrc = Math.max(-maxDxSrc, Math.min(maxDxSrc, dxSrc));
+      const clampedDySrc = Math.max(-maxDySrc, Math.min(maxDySrc, dySrc));
+
+      frame.anchorX = origAnchorX + (clampedDxSrc * srcW) / frame.width;
+      frame.anchorY = origAnchorY + (clampedDySrc * srcH) / frame.height;
+    }
+  }
+
+  /**
    * Connected-components island slicer:
    * Finds opaque pixel islands (alpha > alphaThreshold), merges small sparks/particles within 25px
    * into nearest major sprite, and sorts top-to-bottom by rows then left-to-right.

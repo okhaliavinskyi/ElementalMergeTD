@@ -1,3 +1,5 @@
+import type { GameMode } from './types';
+
 const STORAGE_KEY = 'elemental_guardians_save_v1';
 const MAX_WAVE = 18;
 
@@ -316,6 +318,28 @@ class GameStorage {
 
   get bestWave(): number {
     return Math.min(MAX_WAVE, Math.max(this.data.bestWaveCasual, this.data.bestWaveHard));
+  }
+
+  recordWaveProgress(mode: GameMode, waveReached: number): void {
+    if (!Number.isFinite(waveReached)) return;
+    const clamped = clampWave(waveReached, 1);
+    let changed = false;
+
+    if (mode === 'casual') {
+      if (clamped > this.data.bestWaveCasual) {
+        this.data.bestWaveCasual = clamped;
+        changed = true;
+      }
+    } else if (mode === 'hard') {
+      if (clamped > this.data.bestWaveHard) {
+        this.data.bestWaveHard = clamped;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      this.persist();
+    }
   }
 
   recordWave(waveNumber: number): void {

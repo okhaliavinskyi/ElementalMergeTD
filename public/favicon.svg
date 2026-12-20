@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1d243b" />
+      <stop offset="100%" stop-color="#0d111d" />
+    </linearGradient>
+    <linearGradient id="egg" x1="25%" y1="10%" x2="75%" y2="95%">
+      <stop offset="0%" stop-color="#fff2a6" />
+      <stop offset="45%" stop-color="#ff9b3d" />
+      <stop offset="100%" stop-color="#c9361f" />
+    </linearGradient>
+    <linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#36b5ff" />
+      <stop offset="50%" stop-color="#ffe55c" />
+      <stop offset="100%" stop-color="#b05cff" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="#d4a353" stroke-width="3" />
+  <circle cx="32" cy="34" r="21" fill="none" stroke="url(#ring)" stroke-width="2.5" stroke-dasharray="6 4" opacity="0.9" />
+  <path d="M32 13 C42 13 48 27 48 37 C48 47 41 52 32 52 C23 52 16 47 16 37 C16 27 22 13 32 13 Z" fill="url(#egg)" stroke="#4a1d0b" stroke-width="2.5" />
+  <path d="M24 31 L30 35 L27 41 L35 36 L39 39" fill="none" stroke="#fff9d6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M32 17 L34.2 22.2 L39.6 22.7 L35.5 26.2 L36.8 31.5 L32 28.6 L27.2 31.5 L28.5 26.2 L24.4 22.7 L29.8 22.2 Z" fill="#ffe878" stroke="#6b3800" stroke-width="1" />
+</svg>

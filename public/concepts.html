@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Elemental Guardians — GDD v3.2 (Animation Juice, Viral Moments &amp; 2-Merge TD)</title>
+    <title>Elemental Guardians — GDD v3.3 (Balance Polish, Calm Idle &amp; 2-Merge TD)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
@@ -355,16 +355,16 @@
   </head>
   <body>
     <header class="hero">
-      <h1>ELEMENTAL GUARDIANS — GDD v3.2</h1>
+      <h1>ELEMENTAL GUARDIANS — GDD v3.3</h1>
       <p class="subtitle">
-        <strong>Animation Juice, Viral Moments &amp; Casual Retention</strong> — чистый <strong>2-Merge (1+1) + Tower Defense</strong>:
+        <strong>Balance Polish, Calm Idle Animations &amp; Viral Retention</strong> — чистый <strong>2-Merge (1+1) + Tower Defense</strong>:
         6 соло-ступеней → <strong>✦ Супер-Фаза VII (64×, 15 Титанов)</strong>, Алтарь Ур. 1→3, 18 волн,
-        <code>Interest</code>, <em>Casual / Hard Mode</em>, живая пружинная физика, <code>COMBO ×N</code>, 3 микро-квеста,
+        <code>Interest</code>, <em>Casual / Hard Mode</em>, спокойные заземлённые idle-анимации, <code>COMBO ×N (+25%)</code>, 3 микро-квеста,
         <code>×3</code> скорость и генератор <strong>PNG-карточек 1080×1920</strong>.
       </p>
       <div class="cta-row">
         <a class="btn btn-primary" href="./">▶ Играть в Living Battlefield</a>
-        <a class="btn btn-secondary" href="#v32">✨ Новое в GDD v3.2</a>
+        <a class="btn btn-secondary" href="#v32">✨ Новое в GDD v3.3</a>
         <a class="btn btn-secondary" href="#mockups">12 Макетов (9:16)</a>
         <a class="btn btn-secondary" href="#storyboard">Storyboard (9 кадров)</a>
         <a class="btn btn-secondary" href="#logic">2-Merge, Алтарь &amp; Титаны VII</a>
@@ -375,10 +375,10 @@
 
     <main>
       <section id="v32">
-        <h2>✨ Новое в GDD v3.2: Animation Juice, Viral Moments &amp; Casual Retention</h2>
+        <h2>✨ Новое в GDD v3.2 / v3.3: Juice, Полировка баланса и Спокойные Idle</h2>
         <p style="margin-top: -6px; color: var(--muted);">
-          Релиз v3.2 сохраняет всю боевую архитектуру v3.1 (<code>2-Merge 1+1</code>, 15 Титанов VII, Алтарь 1→3, 18 волн, Hard Mode) и
-          выводит на новый уровень тактильную отдачу, виральность и удержание первых 30 секунд.
+          Релиз v3.3 полирует всю боевую архитектуру (<code>2-Merge 1+1</code>, 15 Титанов VII, Алтарь 1→3, 18 волн, Hard Mode),
+          усиливает реальный эффект <code>COMBO ×N</code>, выравнивает кулдауны боссов и переводит драконов на спокойное заземлённое дыхание.
         </p>
         <div class="grid-3" style="margin-top: 14px;">
           <div class="card winner">
@@ -386,7 +386,7 @@
             <h4>Живая арена и пружинная отдача</h4>
             <p style="margin:0;">
               Демпфированный <code>squash &amp; stretch</code>, параболический <code>0.22с</code> <code>swapArc</code> при обмене и переносе,
-              инерционный драг с наклоном <code>±0.24 rad</code> и тенью, живое дыхание <code>±2.2%</code> и парение крылатых <code>R3+</code>.
+              инерционный драг с наклоном <code>±0.24 rad</code> и тенью, спокойное дыхание <code>3.2–4.8с</code> с фиксацией стоп (<code>DragonIdleAnim.ts</code>).
               Белые догоняющие <em>ghost bars</em> на HP и щитах, Y-разведённый pop-in <code>FloatingText</code>, микро-хитстоп <code>35–55ms</code>
               (КД <code>0.22с</code>), туман, светлячки, портал у ворот и мерцающие жаровни.
             </p>
@@ -397,7 +397,7 @@
             <p style="margin:0;">
               Аддитивное свечение <code>'lighter'</code> (пул <code>≤ 260</code>), мировой <code>zoom-punch</code> <code>1.032–1.05</code>,
               каскадная <code>60ms</code> Волна Возвышения, лучи + вспышка + баннер <code>2.2с</code> <strong>✦ ПРОБУЖДЁН</strong> для <code>Rank VII</code>,
-              комбо реакций <strong>COMBO ×N</strong> (окно <code>3.5с</code>) и 4 новых Web Audio синта.
+              комбо реакций <strong>COMBO ×N</strong> (окно <code>3.5с</code>, бонус <code>+5%</code>/стак до <code>+25%</code>) и 4 Web Audio синта.
               Кнопка <strong>📤 ПОДЕЛИТЬСЯ</strong> (Победа, Поражение, Кодекс VII) рендерит Stories/Reels PNG <code>1080×1920</code>
               (Web Share / скачивание / буфер + тост <code>📸 Карточка сохранена!</code>) + обновлённые OpenGraph мета-теги.
             </p>
@@ -424,10 +424,26 @@
             <code>playComboChime</code> · <code>playUiPopSynth</code> · <code>playSwapWhooshSynth</code> · <code>playQuestCompleteSynth</code>.
           </p>
         </div>
+        <div class="card" style="margin-top: 14px;">
+          <span class="badge">GDD v3.3 · ПОЛИРОВКА БОЯ &amp; CALM IDLE (DragonIdleAnim.ts)</span>
+          <div class="grid-2" style="margin-top: 6px;">
+            <p style="margin:0;">
+              <strong>Капы и кулдауны боя:</strong> бонус <code>COMBO ×N</code> <strong>+5% за стак до +25%</strong> урона реакций ·
+              Haste cap <strong>+65%</strong> · ICD «Гнилостного Распада» <strong>1.2с</strong> · универсальный КД заморозки боссов <strong>3.5с</strong> ·
+              КД отката боссов <strong>1.6с</strong> · кап озёр Теневого Пламени <strong>2</strong> на стража ·
+              ослабление перекрытия кратеров Игниса <strong>40%</strong> · детонация Метки Бездны по истечении (<code>Dark R3–R4</code>).
+            </p>
+            <p style="margin:0;">
+              <strong>Спокойные idle-анимации:</strong> фиксация опоры стоп (<em>foot-anchor</em>), <code>rawDt</code>-демпфирование (<code>1.0 / 1.12 / 1.2</code>, поляна <code>×0.88</code>),
+              заземлённые периоды дыхания <code>3.2с</code> (R1–2), <code>3.8с</code> (R3–4), <code>4.3с</code> (R5–6), <code>4.8с</code> (R7; мягкое парение <code>1.8px</code> лишь у Абсолютов),
+              естественные двойные моргания (<strong>18%</strong> шанс, пауза <code>3.8–6.8с</code>) и приоритет выделенных <code>T2 (6×3)</code> листов в 3-вдохных макроциклах.
+            </p>
+          </div>
+        </div>
       </section>
 
       <section id="concept">
-        <h2>1. Концепция v3.2, Core Loop и ограничения</h2>
+        <h2>1. Концепция v3.3, Core Loop и ограничения</h2>
         <p>
           <strong>Elemental Guardians</strong> полностью отказывается от механики Match-3, поля кристаллов и любых головоломок,
           превращаясь в тактильный и глубокий <strong>Merge + Tower Defense</strong>. Игрок защищает замок на протяжении
@@ -612,8 +628,8 @@
             <h4>Алтарь Призыва (Ур. 1 → 2 → 3)</h4>
             <p style="margin:0;">
               <strong>Ур. 1 (Старт):</strong> <code>100% R1</code> · Зеркало <code>R2</code>.<br/>
-              <strong>Ур. 2 (<code>160</code> <span class="coin"></span>):</strong> <em>Волна Возвышения</em> мгновенно растит всех <code>R1 → R2</code> на 14 слотах! Ролл: <code>80% R2 / 20% R3</code> · Зеркало <code>R3</code>.<br/>
-              <strong>Ур. 3 (<code>320</code> <span class="coin"></span>):</strong> <em>Волна Возвышения</em> растит всех <code>R2 → R3</code>! На поле остаются лишь 4 соло-ранга (<code>III..VI</code>). Ролл: <code>75% R3 / 25% R4</code> · Зеркало <code>R4</code> (чётный цикл Lv.3 / кратный 12 → <code>R5</code>).<br/>
+              <strong>Ур. 2 (<code>180</code> <span class="coin"></span>):</strong> <em>Волна Возвышения</em> мгновенно растит всех <code>R1 → R2</code> на 14 слотах! Ролл: <code>82% R2 / 18% R3</code> (ср. <code>2.36×</code>) · Зеркало <code>R3</code>.<br/>
+              <strong>Ур. 3 (<code>380</code> <span class="coin"></span>):</strong> <em>Волна Возвышения</em> растит всех <code>R2 → R3</code>! На поле остаются лишь 4 соло-ранга (<code>III..VI</code>). Ролл: <code>85% R3 / 15% R4</code> (ср. <code>4.6×</code>) · Зеркало <code>R4</code> (каждый 3-й Зеркальный призыв на Lv.3 → <code>R5</code>).<br/>
               Кнопка Алтаря живёт в <code>releaseBtnRect</code> справа внизу, когда юнит не выбран!
             </p>
           </div>
@@ -656,6 +672,9 @@
         <div class="table-wrap" id="soloTableWrap"></div>
 
         <h3 style="margin-top: 24px;">Пять полевых кросс-стихийных реакций на дороге (Ranks I–VII)</h3>
+        <p style="color: var(--muted); margin-top: -6px;">
+          Реальное масштабирование <strong>COMBO ×N</strong> (окно <code>3.5с</code>): каждая реакция получает бонус <strong>+5% за стак до +25% урона</strong>.
+        </p>
         <div class="grid-3">
           <div class="card">
             <h4>🔥+❄️ Термошок</h4>
@@ -671,11 +690,11 @@
           </div>
           <div class="card">
             <h4>🌑+⚡❄️ Раскол Бездны</h4>
-            <p style="margin:0;"><code>Метка Бездны</code> + <code>Шок</code> или <code>Заморозка</code> активирует <em>Раскол</em> на <code>4.0с</code> (<strong>+25%</strong> входящего урона от <strong>всех</strong> атак).</p>
+            <p style="margin:0;"><code>Метка Бездны</code> + <code>Шок</code> или <code>Заморозка</code> активирует <em>Раскол</em> на <code>4.0с</code> (<strong>+25%</strong> входящего урона от <strong>всех</strong> атак). Для <code>Dark R3–R4</code> Метка также детонирует по истечении (<code>3.5с</code>).</p>
           </div>
           <div class="card">
             <h4>🌿+🌑 Гнилостный Распад</h4>
-            <p style="margin:0;">Удар Тьмы по отравленному врагу мгновенно наносит бурст <strong><code>2.0 × poisonDps × стаки</code></strong> без снятия яда.</p>
+            <p style="margin:0;">Удар Тьмы по отравленному врагу мгновенно наносит бурст <strong><code>2.0 × poisonDps × стаки</code></strong> без снятия яда (ICD <code>1.2с</code>).</p>
           </div>
         </div>
 
@@ -699,8 +718,8 @@
             <ul style="margin:0; padding-left: 18px;">
               <li><strong>Старт:</strong> <code>120</code> <span class="coin"></span> + стартовый <code>fire Rank I</code> на слоте 4 + пассивный приток <code>1.5</code> <span class="coin"></span>/сек.</li>
               <li><strong>SUMMON:</strong> <code>25</code> <span class="coin"></span> база, <code>+5</code> за каждые 4 призыва (потолок <code>55</code> Casual / <code>65</code> Hard / <code>80</code> при инфляции). Мешок: <code>10-Card Pair Bag</code> + <code>Board-Fullness Pity</code> при <code>≥ 11/14</code> слотах.</li>
-              <li><strong>Interest (4 сундука у ворот):</strong> пороги <code>100 / 200 / 300 / 450</code> <span class="coin"></span>; в конце волны до Clear Bonus приносит <code>+10%</code> золота (до <strong>+45 <span class="coin"></span></strong>) со звоном <code>playInterestChime</code>.</li>
-              <li><strong>Бонусы:</strong> <code>Clear Bonus = 24 + 6×волна</code> · Телеграф <code>▶ СЕЙЧАС +15</code> <span class="coin"></span> · Босс-трофеи: В6 (Зеркальное яйцо <code>R3 ◆</code>), В12 (<code>R4 ◆◆</code>), В15 (<code>R5 ★</code>) · Возврат <code>Отпустить</code>: <code>65%</code> (Casual) / <code>60%</code> (Hard) · Кодекс: <code>+30</code> <span class="coin"></span>.</li>
+              <li><strong>Interest (4 сундука у ворот):</strong> пороги <code>100 / 200 / 300 / 450</code> <span class="coin"></span>; в конце волны до Clear Bonus приносит <code>+10%</code> золота (до <strong>+45 <span class="coin"></span></strong>, учитывает монеты в полёте / <em>in-flight coins</em>) со звоном <code>playInterestChime</code>.</li>
+              <li><strong>Бонусы:</strong> <code>Clear Bonus = 24 + 6×волна</code> · Телеграф <code>▶ СЕЙЧАС +15</code> <span class="coin"></span> (только после зачистки текущей волны) · Босс-трофеи: В6 (Зеркальное яйцо <code>R3 ◆</code>), В12 (<code>R4 ◆◆</code>), В15 (<code>R5 ★</code>) · Возврат <code>Отпустить</code>: <code>65%</code> (Casual) / <code>60%</code> (Hard) · Кодекс: <code>+30</code> <span class="coin"></span>.</li>
             </ul>
           </div>
           <div class="card">
@@ -709,7 +728,7 @@
             <ul style="margin:0; padding-left: 18px;">
               <li><strong>Акт I (В1–В6):</strong> <em>Slime</em> (уязвим к Fire <code>+25%</code>), <em>Imp</em> (уязвим к Water/Light <code>+25%</code>), <em>Shield Knight</em> (<code>40%</code> броня). На <strong>В6</strong>: 👑 Каменный Голем (трофей <code>Rank 3</code>).</li>
               <li><strong>Акт II (В7–В12):</strong> рост темпа орды; в Hard с <strong>В7</strong> появляются элементальные щиты. На <strong>В12</strong>: 💀 Магма-Голем (трофей <code>Rank 4</code>).</li>
-              <li><strong>Акт III (В13–В18):</strong> двойные Големы; на <strong>В15</strong> 👑 Парные Древние Големы (трофей <code>Rank 5</code>); на <strong>В18</strong> 🔥 <em>Колосс Расколотого Ядра</em> (<code>magma_golem 24.0×</code> + 2 <code>stone_golem 10.5×</code>).</li>
+              <li><strong>Акт III (В13–В18):</strong> двойные Големы; на <strong>В15</strong> 👑 Парные Древние Големы (трофей <code>Rank 5</code>); на <strong>В18</strong> 🔥 <em>Колосс Расколотого Ядра</em> (<code>magma_golem 31.5×</code> + 2 <code>stone_golem 13.4×</code>, <code>shield_knight 14 @ 9.3×</code>, <code>imp 16 @ 9.3×</code>).</li>
             </ul>
           </div>
         </div>
@@ -728,9 +747,9 @@
             <span class="badge">🔥 Испытание Архимага (Hard Mode)</span>
             <h3>Тактический режим высокого мастерства</h3>
             <ul style="margin:0; padding-left: 18px;">
-              <li><strong>Базовые модификаторы:</strong> <code>15 HP</code> замка, враги <code>1.45× HP</code> и <code>1.12×</code> скорости, Зеркало каждые <code>6</code> призывов, кап цены <code>65</code> <span class="coin"></span>, возврат <code>60%</code>.</li>
+              <li><strong>Базовые модификаторы:</strong> <code>15 HP</code> замка, враги <code>1.38× HP</code> и <code>1.12×</code> скорости, Зеркало каждые <code>6</code> призывов, кап цены <code>65</code> <span class="coin"></span>, возврат <code>60%</code>.</li>
               <li><strong>Телеграф Босса (1.5с):</strong> каждые <code>7.0с</code> на топ-DPS пост в <code>380px</code>. Удар → стан <code>4.0с</code> + трещина <code>6.0с</code> (<code>-30% AS</code>); увод через Swap → <strong>УКЛОНЕНИЕ! +150</strong>.</li>
-              <li><strong>Элементальные щиты (В7+) и Командиры (В4+):</strong> щит <code>0.35× maxHp</code> (80% резист к своей стихии, мгновенный раскол контр-стихией: <code>fire←water</code>, <code>water←fire|light</code>, <code>dark←light|nature</code>); командиры с аурой <code>haste +30%</code> / <code>regen 4%/с</code>.</li>
+              <li><strong>Элементальные щиты (В7+) и Командиры (В4+):</strong> щит <code>0.28× maxHp</code> (80% резист к своей стихии, мгновенный раскол контр-стихией: <code>fire←water</code>, <code>water←fire|light</code>, <code>dark←light|nature</code>); командиры с аурой <code>haste +25%</code> / <code>regen 2.2%/с</code>.</li>
               <li><strong>3 Мутатора (после 1-й победы Hard):</strong> <code>fragile_gate</code> (<code>1 HP</code>, <code>×1.25</code>), <code>mana_inflation</code> (шаг 3 до <code>80</code> <span class="coin"></span>, <code>×1.20</code>), <code>twin_eclipse</code> (двойные боссы на В6/В12/В18, <code>×1.30</code>). Ранг <strong>S/A/B/C</strong> по формуле счёта.</li>
             </ul>
           </div>
@@ -818,43 +837,43 @@
       const SOLO_DATA = {
         fire: [
           ['Rank I ★ (1×)', 'Огненный Малыш', 'dmg 30 · cd 1.05с · R 310', 'Огненный шар 80px AoE + ожог 6 DPS (2.0с)'],
-          ['Rank II ★★ (2×)', 'Огненный Искровик', 'dmg 54 · cd 1.00с · R 320', 'Усиленный шар 100px AoE + ожог 12 DPS (2.5с)'],
-          ['Rank III ◆ (4×)', 'Пламенный Страж', 'dmg 96 · cd 0.94с · R 335', 'Конус огня (beam_fire) 125px AoE + ожог 22 DPS (3.0с)'],
-          ['Rank IV ◆◆ (8×)', 'Багровый Дрейк', 'dmg 185 · cd 0.88с · R 350', 'Мощный поток пламени 140px AoE + ожог 38 DPS (3.2с)'],
-          ['Rank V ★ (16×)', 'Старейшина Пламени', 'dmg 360 · cd 0.84с · R 368', '150 AoE, 62 DPS. Талант «Выжженная тропа»: каждый 4-й залп создаёт лужу (r:95, 2.4с, 75 DPS)'],
-          ['Rank VI 👑 (32×)', 'Архивладыка Пламени', 'dmg 710 · cd 0.78с · R 390', 'Аура: +25% fire. Ульта (5-й): Метеорный Катаклизм (×1.75 ур., 190px AoE + детонация Горения)'],
+          ['Rank II ★★ (2×)', 'Огненный Искровик', 'dmg 62 · cd 1.00с · R 320', 'Усиленный шар 100px AoE + ожог 12 DPS (2.5с)'],
+          ['Rank III ◆ (4×)', 'Пламенный Страж', 'dmg 127 · cd 0.94с · R 335', 'Конус огня (beam_fire) 125px AoE + ожог 22 DPS (3.0с)'],
+          ['Rank IV ◆◆ (8×)', 'Багровый Дрейк', 'dmg 260 · cd 0.88с · R 350', 'Мощный поток пламени 140px AoE + ожог 38 DPS (3.2с)'],
+          ['Rank V ★ (16×)', 'Старейшина Пламени', 'dmg 536 · cd 0.84с · R 368', '150 AoE, ожог 65 DPS (3.5с). Талант «Выжженная тропа»: каждый 4-й залп создаёт лужу (r:95, 2.4с, 75 DPS)'],
+          ['Rank VI 👑 (32×)', 'Архивладыка Пламени', 'dmg 1080 · cd 0.78с · R 390', '165 AoE, ожог 112 DPS (3.8с). Аура: +25% fire. Ульта (5-й): Метеорный Катаклизм (×1.75 ур., 190px AoE + детонация Горения)'],
         ],
         water: [
           ['Rank I ★ (1×)', 'Ледяной Малыш', 'dmg 22 · cd 0.95с · R 305', 'Водная капля 65px AoE + замедление 28% (2.0с)'],
-          ['Rank II ★★ (2×)', 'Водный Всплеск', 'dmg 40 · cd 0.92с · R 315', 'Холодный всплеск 85px AoE + замедление 36% (2.4с)'],
-          ['Rank III ◆ (4×)', 'Морозный Страж', 'dmg 74 · cd 0.88с · R 330', 'Поток холода (beam_frost) 120px AoE + замедление 45% (2.6с)'],
-          ['Rank IV ◆◆ (8×)', 'Ледниковый Дрейк', 'dmg 142 · cd 0.84с · R 348', 'Морозный шквал 132px AoE + замедление 50% (2.8с)'],
-          ['Rank V ★ (16×)', 'Старейшина Зимы', 'dmg 275 · cd 0.80с · R 368', '145 AoE, 54% slow. Талант «Кристаллизация»: каждый 3-й хит → заморозка 0.95с + хрупкость +25% (2.6с)'],
-          ['Rank VI 👑 (32×)', 'Архивладыка Глубин', 'dmg 540 · cd 0.75с · R 390', 'Аура: +25% water и +20% длит. контроля. Ульта (5-й): Абсолютный Ноль (225px, 1.4с freeze / боссам 60% slow + brittle 3.2с)'],
+          ['Rank II ★★ (2×)', 'Водный Всплеск', 'dmg 46 · cd 0.92с · R 315', 'Холодный всплеск 85px AoE + замедление 36% (2.4с)'],
+          ['Rank III ◆ (4×)', 'Морозный Страж', 'dmg 95 · cd 0.88с · R 330', 'Поток холода (beam_frost) 120px AoE + замедление 45% (2.6с)'],
+          ['Rank IV ◆◆ (8×)', 'Ледниковый Дрейк', 'dmg 196 · cd 0.84с · R 348', 'Морозный шквал 132px AoE + замедление 50% (2.8с)'],
+          ['Rank V ★ (16×)', 'Старейшина Зимы', 'dmg 404 · cd 0.80с · R 368', '145 AoE, 54% slow (3.0с). Талант «Кристаллизация»: каждый 3-й хит → заморозка 0.95с + хрупкость +25% (2.6с)'],
+          ['Rank VI 👑 (32×)', 'Архивладыка Глубин', 'dmg 820 · cd 0.75с · R 390', '160 AoE, 58% slow (3.2с). Аура: +25% water и +20% длит. контроля. Ульта (5-й): Абсолютный Ноль (225px, 1.4с freeze / боссам 60% slow + brittle 3.2с)'],
         ],
         nature: [
           ['Rank I ★ (1×)', 'Изумрудный Малыш', 'dmg 19 · cd 0.72с · R 365', '1 шип, яд 8 DPS (3.0с, до 3 стаков) + 1 HP замку при вылуплении'],
-          ['Rank II ★★ (2×)', 'Шипастый Страж', 'dmg 35 · cd 0.70с · R 375', 'Крупный ядовитый шип, яд 15 DPS (3.2с)'],
-          ['Rank III ◆ (4×)', 'Крылатый Древень', 'dmg 38×2 · cd 0.68с · R 395', 'Залп по 2 целям (multi_thorn), яд 24 DPS (3.5с)'],
-          ['Rank IV ◆◆ (8×)', 'Хранитель Рощи', 'dmg 56×3 · cd 0.66с · R 412', 'Залп по 3 целям, яд 38 DPS (3.8с)'],
-          ['Rank V ★ (16×)', 'Старейшина Леса', 'dmg 108×3 · cd 0.64с · R 430', '65 DPS, +1 HP каждые 12 залпов. Талант «Корни»: при 3 стаках яда обездвиживает на 0.80с (КД 4.0с)'],
-          ['Rank VI 👑 (32×)', 'Архивладыка Природы', 'dmg 165×4 · cd 0.60с · R 450', 'Аура: +25% nature, тики яда 100% чистые; +1 HP / 10 залпов. Ульта (6-й): Цветение Жизни (6 целей ×1.5, корни 1.15с, +1 HP)'],
+          ['Rank II ★★ (2×)', 'Шипастый Страж', 'dmg 40 · cd 0.70с · R 375', 'Крупный ядовитый шип, яд 15 DPS (3.2с)'],
+          ['Rank III ◆ (4×)', 'Крылатый Древень', 'dmg 42×2 · cd 0.68с · R 395', 'Залп по 2 целям (multi_thorn), яд 25 DPS (3.5с)'],
+          ['Rank IV ◆◆ (8×)', 'Хранитель Рощи', 'dmg 59×3 · cd 0.66с · R 412', 'Залп по 3 целям, яд 40 DPS (3.8с)'],
+          ['Rank V ★ (16×)', 'Старейшина Леса', 'dmg 124×3 · cd 0.64с · R 430', 'Яд 68 DPS (4.0с), +1 HP каждые 12 залпов. Талант «Корни»: при 3 стаках яда обездвиживает на 0.80с (КД 4.0с)'],
+          ['Rank VI 👑 (32×)', 'Архивладыка Природы', 'dmg 188×4 · cd 0.60с · R 450', 'Яд 112 DPS (4.2с). Аура: +25% nature, тики яда 100% чистые; +1 HP / 10 залпов. Ульта (6-й): Цветение Жизни (6 целей ×1.5, корни 1.15с, +1 HP)'],
         ],
         light: [
           ['Rank I ★ (1×)', 'Искра Рассвета', 'dmg 22 · cd 0.96с · R 430', 'Цепная молния по 2 целям (×0.75 вторая цель)'],
-          ['Rank II ★★ (2×)', 'Сияющий Искровик', 'dmg 38 · cd 0.92с · R 442', 'Цепная молния по 3 целям (×0.80 за скачок)'],
-          ['Rank III ◆ (4×)', 'Грозовой Страж', 'dmg 68 · cd 0.88с · R 460', 'Цепь по 4 целям (×0.85) + Шок 1.8с (+15% крит по цели)'],
-          ['Rank IV ◆◆ (8×)', 'Небесный Архонт', 'dmg 126 · cd 0.84с · R 478', 'Цепь по 5 целям + Шок 2.2с'],
-          ['Rank V ★ (16×)', 'Старейшина Зенита', 'dmg 240 · cd 0.80с · R 498', 'Цепь по 6 целям. Талант «Резонанс Света»: +15% скорости атаки соседям (<= 345px)'],
-          ['Rank VI 👑 (32×)', 'Архивладыка Света', 'dmg 465 · cd 0.74с · R 520', 'Цепь 7, соседям +25% AS, Аура +25% light. Ульта (5-й): Небесный Суд (стан лидера 1.0с + 100% урон по всем 7 целям)'],
+          ['Rank II ★★ (2×)', 'Сияющий Искровик', 'dmg 46 · cd 0.92с · R 442', 'Цепная молния по 3 целям (×0.80 за скачок)'],
+          ['Rank III ◆ (4×)', 'Грозовой Страж', 'dmg 95 · cd 0.88с · R 460', 'Цепь по 4 целям (×0.85) + Шок 1.8с (+15% крит по цели)'],
+          ['Rank IV ◆◆ (8×)', 'Небесный Архонт', 'dmg 196 · cd 0.84с · R 478', 'Цепь по 5 целям (×0.85) + Шок 2.2с'],
+          ['Rank V ★ (16×)', 'Старейшина Зенита', 'dmg 404 · cd 0.80с · R 498', 'Цепь по 6 целям (×0.85). Талант «Резонанс Света»: +15% скорости атаки соседям (<= 345px)'],
+          ['Rank VI 👑 (32×)', 'Архивладыка Света', 'dmg 810 · cd 0.74с · R 520', 'Цепь 7 (×0.85), соседям +25% AS, Аура +25% light. Ульта (5-й): Небесный Суд (стан лидера 1.0с + 100% урон по всем 7 целям)'],
         ],
         dark: [
           ['Rank I ★ (1×)', 'Тень Бездны', 'dmg 44 · cd 1.22с · R 415', '50% игнор брони, ×1.35 по боссам'],
-          ['Rank II ★★ (2×)', 'Сумрачный Охотник', 'dmg 82 · cd 1.16с · R 428', '75% игнор брони, ×1.45 по боссам'],
-          ['Rank III ◆ (4×)', 'Страж Бездны', 'dmg 158 · cd 1.10с · R 445', 'dark_orb 100% игнор, ×1.55 боссам + Метка Бездны (3.5с, копит 15% входящего урона)'],
-          ['Rank IV ◆◆ (8×)', 'Каратель Пустоты', 'dmg 310 · cd 1.04с · R 462', '100% игнор брони, ×1.70 по боссам + Метка Бездны'],
-          ['Rank V ★ (16×)', 'Старейшина Пустоты', 'dmg 610 · cd 0.98с · R 480', '×1.85 боссам. Талант «Приговор»: по целям <30% HP крит ×1.6 + взрыв накопленной Метки Бездны'],
-          ['Rank VI 👑 (32×)', 'Архивладыка Бездны', 'dmg 1200 · cd 0.92с · R 500', 'Аура: +25% dark и +20% пробития всем на дороге. Ульта (5-й): Разлом Сингулярности (145px, откат 42px + ×2.0 чистого ур.)'],
+          ['Rank II ★★ (2×)', 'Сумрачный Охотник', 'dmg 91 · cd 1.16с · R 428', '75% игнор брони, ×1.45 по боссам'],
+          ['Rank III ◆ (4×)', 'Страж Бездны', 'dmg 188 · cd 1.10с · R 445', 'dark_orb 100% игнор, ×1.55 боссам + Метка Бездны (3.5с, копит 15% входящего урона, детонирует по истечении)'],
+          ['Rank IV ◆◆ (8×)', 'Каратель Пустоты', 'dmg 386 · cd 1.04с · R 462', '100% игнор брони, ×1.70 по боссам + Метка Бездны (детонирует по истечении)'],
+          ['Rank V ★ (16×)', 'Старейшина Пустоты', 'dmg 788 · cd 0.98с · R 480', '×1.85 боссам. Талант «Приговор»: по целям <30% HP крит ×1.6 + взрыв накопленной Метки Бездны'],
+          ['Rank VI 👑 (32×)', 'Архивладыка Бездны', 'dmg 1600 · cd 0.92с · R 500', 'Аура: +25% dark и +20% пробития всем на дороге. Ульта (5-й): Разлом Сингулярности (145px, откат 42px + ×2.0 чистого ур.)'],
         ],
       };
 
@@ -886,106 +905,106 @@
           name: 'Игнис, Абсолют Пламени VII',
           short: 'Игнис VII',
           abs: true,
-          stats: 'dmg 1650 · cd 0.72с · R 440 · 180 AoE · burn 185 DPS',
-          desc: 'Домен (+50% fire): все враги на дороге постоянно тлеют (40 DPS). Ульта (5-й): 3 метеора по 1800 AoE + лавовые кратеры (3.5с, 140 DPS).',
+          stats: 'dmg 2560 · cd 0.72с · R 440 · 180 AoE · burn 210 DPS (4.0с)',
+          desc: 'Домен (+50% fire): все враги на дороге постоянно тлеют (50 DPS). Ульта (5-й): 3 метеора по 2600 AoE + лавовые кратеры (3.5с, 160 DPS, ослабление перекрытия 40%).',
         },
         water_water: {
           name: 'Борей, Абсолют Зимы VII',
           short: 'Борей VII',
           abs: true,
-          stats: 'dmg 1220 · cd 0.70с · R 440 · 170 AoE · slow 60% · freeze 50% (1.35с)',
-          desc: 'Домен (+50% water): все враги на карте замедлены минимум на 20%. Ульта (5-й): глобальная заморозка всей карты на 1.5с (боссов 0.75с + хрупкость +35%).',
+          stats: 'dmg 1960 · cd 0.70с · R 440 · 170 AoE · slow 60% · freeze 50% (1.35с)',
+          desc: 'Домен (+50% water): все враги на карте замедлены минимум на 20%. Ульта (5-й): глобальная заморозка всей карты на 1.5с (боссов 0.75с + хрупкость +35%, КД боссов 3.5с).',
         },
         nature_nature: {
           name: 'Иггдрасиль, Абсолют Жизни VII',
           short: 'Иггдрасиль VII',
           abs: true,
-          stats: 'dmg 480×5 · cd 0.58с · R 495 · чистый яд 160 DPS',
+          stats: 'dmg 405×5 · cd 0.60с · R 495 · чистый яд 170 DPS (4.5с)',
           desc: 'Домен (+50% nature): в конце волны +2 HP замку (при полном HP +25🪙). Ульта (6-й): корни на 8 лидеров (1.6с) + бурст стаков яда.',
         },
         light_light: {
           name: 'Гелиос, Абсолют Зенита VII',
           short: 'Гелиос VII',
           abs: true,
-          stats: 'dmg 1100 · cd 0.68с · R 565 · цепь 9 целей (100% ур.)',
-          desc: 'Домен (+50% light): +18% скорости атаки всем постам (соседям +35%). Ульта (5-й): небесный луч 850 ур. по всем врагам на экране + шок 3.0с.',
+          stats: 'dmg 1880 · cd 0.68с · R 565 · цепь 9 целей (100% ур.)',
+          desc: 'Домен (+50% light): +18% скорости атаки всем постам (соседям +35%, кап +65%). Ульта (5-й): небесный луч 1200 ур. по всем врагам на экране + шок 3.0с.',
         },
         dark_dark: {
           name: 'Эреб, Абсолют Пустоты VII',
           short: 'Эреб VII',
           abs: true,
-          stats: 'dmg 2950 · cd 0.86с · R 545 · 100% игнор · ×2.4 боссам',
-          desc: 'Домен (+50% dark): казнь врагов с HP < 15% (боссов < 6%) при ударе Эреба. Ульта (4-й): сингулярность 185px, откат 65px + 4400 чистого урона.',
+          stats: 'dmg 3960 · cd 0.86с · R 545 · 100% игнор · ×2.4 боссам',
+          desc: 'Домен (+50% dark): казнь врагов с HP < 15% (боссов < 6%) при ударе Эреба. Ульта (4-й): сингулярность 185px, откат 65px + 6600 чистого урона (×1.25 боссам = 8250).',
         },
         fire_water: {
           name: 'Паровой Титан VII',
           short: 'Паровой VII',
           abs: false,
-          stats: 'dmg 1400 · cd 0.74с · R 405 · 160 AoE · slow 45% · burn 130 DPS',
+          stats: 'dmg 2320 · cd 0.74с · R 405 · 160 AoE · slow 45% · burn 155 DPS',
           desc: 'Супер-Гибрид (merges/merge_fire_water_6x3.webp): Авто-Термошок; каждое попадание перманентно снижает armor цели на 0.15 (до 0).',
         },
         fire_nature: {
           name: 'Титан Дикого Огня VII',
           short: 'Дикий Огонь VII',
           abs: false,
-          stats: 'dmg 1300 · cd 0.70с · R 435 · 155 AoE · burn 120 + poison 120',
-          desc: 'Супер-Гибрид (merges/merge_fire_nature_6x3.webp): смерть заражённой цели вызывает цепной взрыв 920 AoE и перекидывает ожог + яд соседям.',
+          stats: 'dmg 2320 · cd 0.70с · R 435 · 155 AoE · burn 145 + poison 145',
+          desc: 'Супер-Гибрид (merges/merge_fire_nature_6x3.webp): смерть заражённой цели вызывает цепной взрыв 1050 AoE (140px) и перекидывает ожог + яд соседям.',
         },
         fire_light: {
           name: 'Солнечный Феникс VII',
           short: 'Солн. Феникс VII',
           abs: false,
-          stats: 'dmg 1240 · cd 0.74с · R 535 · цепь 5 целей (100% ур.)',
-          desc: 'Супер-Гибрид (merges/merge_fire_light_6x3.webp): в каждой из 5 точек цепи происходит перекрывающийся огненный взрыв 120px AoE.',
+          stats: 'dmg 2280 · cd 0.74с · R 535 · цепь 5 целей (×0.90 за скачок)',
+          desc: 'Супер-Гибрид (merges/merge_fire_light_6x3.webp): в каждой из 5 точек цепи происходит огненный взрыв 96px AoE.',
         },
         fire_dark: {
           name: 'Титан Теневого Пламени VII',
           short: 'Тен. Пламя VII',
           abs: false,
-          stats: 'dmg 2280 · cd 0.82с · R 470 · 100% игнор · ×2.1 боссам',
-          desc: 'Супер-Гибрид (merges/merge_fire_dark_6x3.webp): озеро чёрного огня (r:118, 3.2с, 320 чистого DPS + блокирует регенерацию командиров).',
+          stats: 'dmg 3320 · cd 0.82с · R 470 · 100% игнор · ×2.1 боссам',
+          desc: 'Супер-Гибрид (merges/merge_fire_dark_6x3.webp): озеро чёрного огня (r:118, 3.2с, 360 чистого DPS + блокирует регенерацию командиров; кап 2 озера на стража).',
         },
         water_nature: {
           name: 'Титан Лагуны VII',
           short: 'Лагуна VII',
           abs: false,
-          stats: 'dmg 1220 · cd 0.70с · R 415 · 160 AoE · slow 50% · poison 130',
+          stats: 'dmg 2060 · cd 0.70с · R 415 · 160 AoE · slow 50% · poison 150',
           desc: 'Супер-Гибрид (merges/merge_water_nature_6x3.webp): каждые 7 залпов лечит +1 HP замку и смывает врагов на 32px назад.',
         },
         water_light: {
           name: 'Призматический Титан VII',
           short: 'Призматик VII',
           abs: false,
-          stats: 'dmg 1180 · cd 0.72с · R 535 · цепь 6 целей (100% ур.)',
-          desc: 'Супер-Гибрид (merges/merge_water_light_6x3.webp): 100% заморозка всех 6 целей на 1.05с (боссам КД 3.5с) + хрупкость 3.0с.',
+          stats: 'dmg 1980 · cd 0.72с · R 535 · цепь 6 целей (100% ур.)',
+          desc: 'Супер-Гибрид (merges/merge_water_light_6x3.webp): 100% заморозка всех 6 целей на 1.05с (боссам КД 3.5с) + хрупкость +25% на 3.0с.',
         },
         water_dark: {
           name: 'Глубинный Левиафан VII',
           short: 'Левиафан VII',
           abs: false,
-          stats: 'dmg 1680 · cd 0.80с · R 425 · 165 AoE · 75% игнор · slow 60%',
-          desc: 'Супер-Гибрид (merges/merge_water_dark_6x3.webp): откатывает обычных/элитных врагов на 48px назад (боссов на 18px).',
+          stats: 'dmg 2900 · cd 0.80с · R 425 · 165 AoE · 75% игнор · slow 60%',
+          desc: 'Супер-Гибрид (merges/merge_water_dark_6x3.webp): откатывает обычных/элитных врагов на 44px назад, а боссов на 14px (КД 1.6с).',
         },
         nature_light: {
           name: 'Титан Солнечного Цветения VII',
           short: 'Солн. Цветение VII',
           abs: false,
-          stats: 'dmg 1050 · cd 0.55с · R 480 · пробивной луч · poison 110',
-          desc: 'Супер-Гибрид (merges/merge_nature_light_6x3.webp): +30% Haste соседним постам; каждый 10-й залп приносит +15🪙.',
+          stats: 'dmg 1620 · cd 0.55с · R 480 · пробивной луч · poison 140',
+          desc: 'Супер-Гибрид (merges/merge_nature_light_6x3.webp): +30% Haste соседним постам (кап +65%); каждый 10-й залп приносит +15🪙.',
         },
         nature_dark: {
           name: 'Титан Сумрачных Терний VII',
           short: 'Сумр. Тернии VII',
           abs: false,
-          stats: 'dmg 980×3 · cd 0.70с · R 470 · 100% игнор · poison 175',
-          desc: 'Супер-Гибрид (merges/merge_nature_dark_6x3.webp): яд бьёт ×2.5 по целям с HP < 50% и перепрыгивает на соседа при смерти.',
+          stats: 'dmg 920×3 · cd 0.68с · R 470 · 100% игнор · poison 175 (4.0с)',
+          desc: 'Супер-Гибрид (merges/merge_nature_dark_6x3.webp): яд 175 DPS бьёт ×2.2 по целям с HP < 50% и перепрыгивает на соседа при смерти.',
         },
         light_dark: {
           name: 'Владыка Затмения VII',
           short: 'Затмение VII',
           abs: false,
-          stats: 'dmg 1820 · cd 0.76с · R 560 · цепь 5 (100%) · 100% игнор',
-          desc: 'Супер-Гибрид (merges/merge_light_dark_6x3.webp): крит 35% ×2.4; гарантированный 100% крит по врагам с HP > 80% или HP < 25%.',
+          stats: 'dmg 2740 · cd 0.76с · R 560 · цепь 5 (×0.85) · 100% игнор',
+          desc: 'Супер-Гибрид (merges/merge_light_dark_6x3.webp): крит 30% ×2.0; гарантированный 100% крит по врагам с HP > 85% или HP < 20%.',
         },
       };
 
