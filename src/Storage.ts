@@ -22,6 +22,10 @@ export interface SaveDataV3 {
   bestHardRank: HardRank;
   unlockedTitans: string[];
   unlockedMutators: boolean;
+  ftueCompleted: boolean;
+  totalMerges: number;
+  totalRuns: number;
+  bestReactionCombo: number;
 }
 
 const HARD_RANK_ORDER: Record<HardRank, number> = {
@@ -83,6 +87,10 @@ function createDefaultSave(): SaveDataV3 {
     bestHardRank: 'none',
     unlockedTitans: [],
     unlockedMutators: false,
+    ftueCompleted: false,
+    totalMerges: 0,
+    totalRuns: 0,
+    bestReactionCombo: 0,
   };
 }
 
@@ -131,6 +139,10 @@ class GameStorage {
         bestHardRank: isValidHardRank(rec.bestHardRank) ? rec.bestHardRank : 'none',
         unlockedTitans: sanitizeUnlockedTitans(rec.unlockedTitans),
         unlockedMutators: typeof rec.unlockedMutators === 'boolean' ? rec.unlockedMutators : victoriesHard > 0,
+        ftueCompleted: typeof rec.ftueCompleted === 'boolean' ? rec.ftueCompleted : false,
+        totalMerges: sanitizeCount(rec.totalMerges, 0),
+        totalRuns: sanitizeCount(rec.totalRuns, victoriesCasual + victoriesHard),
+        bestReactionCombo: sanitizeCount(rec.bestReactionCombo, 0),
       };
     } catch {
       return createDefaultSave();
@@ -196,6 +208,43 @@ class GameStorage {
     return this.data.unlockedMutators;
   }
 
+  get ftueCompleted(): boolean {
+    return this.data.ftueCompleted;
+  }
+
+  get totalMerges(): number {
+    return this.data.totalMerges;
+  }
+
+  get totalRuns(): number {
+    return this.data.totalRuns;
+  }
+
+  get bestReactionCombo(): number {
+    return this.data.bestReactionCombo;
+  }
+
+  markFtueCompleted(): void {
+    if (!this.data.ftueCompleted) {
+      this.data.ftueCompleted = true;
+      this.persist();
+    }
+  }
+
+  recordMerge(): void {
+    this.data.totalMerges += 1;
+    this.persist();
+  }
+
+  recordReactionCombo(combo: number): void {
+    if (!Number.isFinite(combo)) return;
+    const floored = Math.floor(combo);
+    if (floored > this.data.bestReactionCombo) {
+      this.data.bestReactionCombo = floored;
+      this.persist();
+    }
+  }
+
   unlockTitan(id: string): boolean {
     if (typeof id !== 'string') return false;
     const normalized = id.trim();
@@ -219,7 +268,8 @@ class GameStorage {
   recordRunResult(result: RunResultInput): void {
     const rawWave = Number.isFinite(result.waveReached) ? Math.floor(result.waveReached) : 1;
     const clampedWave = Math.max(1, Math.min(MAX_WAVE, result.victory ? MAX_WAVE : rawWave));
-    let changed = false;
+    this.data.totalRuns += 1;
+    let changed = true;
 
     if (result.mode === 'casual') {
       if (clampedWave > this.data.bestWaveCasual) {

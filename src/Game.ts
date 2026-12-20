@@ -16,6 +16,7 @@ import {
   EARLY_WAVE_BONUS,
   ELEMENT_COLORS,
   ELEMENTS,
+  ENEMY_PATH_FULL_UV,
   GAME_HEIGHT,
   GAME_WIDTH,
   HARD_BOSS_SLAM_STUN,
@@ -37,6 +38,7 @@ import {
   MAX_SUMMON_COST_CASUAL,
   MAX_SUMMON_COST_HARD,
   MAX_SUMMON_COST_INFLATION,
+  MICRO_QUESTS,
   PASSIVE_GOLD_PER_SEC,
   PITY_OCCUPIED_THRESHOLD,
   RANK_R1_EQUIVALENT,
@@ -74,17 +76,20 @@ import {
   Enemy,
   EnemyKind,
   FloatingText,
+  FtueStep,
   GameMode,
   GameStatus,
   GoldCoinParticle,
   GroundPuddle,
   Guardian,
   MergeVfxEntity,
+  MicroQuestState,
   MutatorId,
   PedestalSlamTelegraph,
   Projectile,
   SoloRank,
   SpriteAsset,
+  TimeScale,
   Vec2,
   VfxEffect,
 } from './types';
@@ -98,6 +103,30 @@ interface Rect {
   y: number;
   w: number;
   h: number;
+}
+
+interface AmbientMistParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  phase: number;
+  alpha: number;
+  isSparkle: boolean;
+}
+
+interface AmbientFirefly {
+  x: number;
+  y: number;
+  baseX: number;
+  baseY: number;
+  driftX: number;
+  driftY: number;
+  speedX: number;
+  speedY: number;
+  radius: number;
+  phase: number;
 }
 
 type PairInteraction =
@@ -213,9 +242,22 @@ export class Game {
   private status: GameStatus = 'playing';
   private mode: GameMode = 'casual';
   private modeModalOpen = true;
+  private modeModalOpenedMidRun = false;
+  private modeBeforeModal: GameMode = 'casual';
+  private mutatorsBeforeModal = new Set<MutatorId>();
+  private baseHpBeforeModal = CASUAL_MODE_BASE_HP;
+  private baseMaxHpBeforeModal = CASUAL_MODE_BASE_HP;
   private activeMutators = new Set<MutatorId>();
   private runRecorded = false;
-  private timeScale: 1 | 2 = 1;
+  private timeScale: TimeScale = 1;
+  private ftueStep: FtueStep = Storage.ftueCompleted ? 'done' : 'summon';
+  private welcomeToastTimer = 0;
+  private lastTapGuardianId: number | null = null;
+  private lastTapTimeMs = 0;
+  private microQuests: MicroQuestState[] = [];
+  private questTransitionTimer = 0;
+  private questCompleteToast: { title: string; reward: number; timer: number; duration: number } | null = null;
+  private questPillDoneFade = 0;
   private baseHp = CASUAL_MODE_BASE_HP;
   private baseMaxHp = CASUAL_MODE_BASE_HP;
 
@@ -266,7 +308,45 @@ export class Game {
   private bossMusicActive = false;
 
   private screenShake = 0;
+  private cameraZoom = 1.0;
+  private cameraZoomVel = 0;
+  private cameraFocusX = GAME_WIDTH * 0.5;
+  private cameraFocusY = GAME_HEIGHT * 0.5;
+  private ascensionCascadeQueue: {
+    guardianId: number;
+    targetRank: SoloRank;
+    delay: number;
+    x: number;
+    y: number;
+  }[] = [];
+  private ritualFlashAlpha = 0;
+  private titanAwakenedBanner: {
+    nameRu: string;
+    color: string;
+    secondaryColor: string;
+    timer: number;
+    duration: number;
+  } | null = null;
+  private ritualSparkTimer = 0;
+  private reactionCombo = 0;
+  private reactionComboTimer = 0;
+  private maxRunReactionCombo = 0;
+  private comboBadge: {
+    count: number;
+    title: string;
+    color: string;
+    timer: number;
+    duration: number;
+  } | null = null;
+  private projectileTrailTimers = new Map<number, number>();
+  private coinTrailTimers = new WeakMap<GoldCoinParticle, number>();
   private ritualSlowMoTimer = 0;
+  private hitStopTimer = 0;
+  private hitStopCooldown = 0;
+  private goldHudScale = 1.0;
+  private animScaleVel = new Map<number, { vx: number; vy: number }>();
+  private ambientMist: AmbientMistParticle[] = [];
+  private ambientFireflies: AmbientFirefly[] = [];
   private idleTimer = 0;
   private totalTime = 0;
 
@@ -277,6 +357,10 @@ export class Game {
     startY: number;
     x: number;
     y: number;
+    visualX: number;
+    visualY: number;
+    tilt: number;
+    lastX: number;
     moved: boolean;
   } | null = null;
   private static readonly HYBRID_MERGE_COMBAT_MAP = [
@@ -299,6 +383,7 @@ export class Game {
   private conceptsBtnRect: Rect = { x: GAME_WIDTH - 332, y: 18, w: 118, h: 86 };
   private speedBtnRect: Rect = { x: GAME_WIDTH - 434, y: 18, w: 90, h: 86 };
   private treasuryChestRect: Rect = { x: 822, y: 118, w: 242, h: 82 };
+  private modeBadgeRect: Rect = { x: 18, y: 116, w: 222, h: 42 };
   private waveTelegraphRect: Rect = { x: 18, y: 168, w: 422, h: 74 };
 
   // Bottom Action Bar hitboxes
@@ -319,8 +404,12 @@ export class Game {
   private modalSfxBtnRect: Rect = { x: 340, y: 1372, w: 400, h: 84 };
   private pauseChangeModeBtnRect: Rect = { x: 340, y: 1472, w: 400, h: 86 };
 
-  private endReplayBtnRect: Rect = { x: 340, y: 1270, w: 400, h: 88 };
-  private endModeBtnRect: Rect = { x: 340, y: 1378, w: 400, h: 88 };
+  private endShareBtnRect: Rect = { x: 196, y: 1268, w: 688, h: 92 };
+  private endReplayBtnRect: Rect = { x: 196, y: 1380, w: 334, h: 86 };
+  private endModeBtnRect: Rect = { x: 550, y: 1380, w: 334, h: 86 };
+  private isGeneratingShareCard = false;
+  private shareToastText = '';
+  private shareToastTimer = 0;
 
   private modeCasualCardRect: Rect = { x: 104, y: 278, w: 872, h: 256 };
   private modeHardCardRect: Rect = { x: 104, y: 558, w: 872, h: 318 };
@@ -330,10 +419,12 @@ export class Game {
     twin_eclipse: { x: 104, y: 1324, w: 872, h: 148 },
   };
   private modeStartBtnRect: Rect = { x: 240, y: 1528, w: 600, h: 114 };
+  private modeContinueBtnRect: Rect = { x: 290, y: 1712, w: 500, h: 62 };
 
   private bookCloseBtnRect: Rect = { x: 944, y: 104, w: 78, h: 78 };
   private bookTabTitansRect: Rect = { x: 64, y: 208, w: 462, h: 58 };
   private bookTabSoloRect: Rect = { x: 554, y: 208, w: 462, h: 58 };
+  private bookShareTitanBtnRect: Rect = { x: 356, y: 1710, w: 360, h: 72 };
   private bookMatrixRects: { id: TitanId; row: number; col: number; rect: Rect }[] = [];
   private bookElementTabRects: { el: ElementType; rect: Rect }[] = [];
 
@@ -349,9 +440,165 @@ export class Game {
     this.ctx = canvas.getContext('2d')!;
     this.assets = assets;
 
+    this.initAmbientParticles();
     this.computeBookCardRects();
     this.setupInput();
-    this.resetGame(true);
+    const isFirstEverVisit = !Storage.ftueCompleted && Storage.totalRuns === 0;
+    if (isFirstEverVisit) {
+      this.mode = 'casual';
+      this.activeMutators.clear();
+      this.resetGame(false);
+      this.welcomeToastTimer = 4.2;
+    } else {
+      this.resetGame(true);
+    }
+  }
+
+  private initAmbientParticles(): void {
+    this.ambientMist = [];
+    for (let i = 0; i < 14; i++) {
+      const isSparkle = i >= 8;
+      this.ambientMist.push({
+        x: isSparkle ? 40 + Math.random() * 240 : 60 + Math.random() * 180,
+        y: isSparkle ? 420 + Math.random() * 140 : 260 + Math.random() * 260,
+        vx: isSparkle ? 10 + Math.random() * 14 : 14 + Math.random() * 18,
+        vy: isSparkle ? (Math.random() - 0.5) * 8 : 16 + Math.random() * 20,
+        radius: isSparkle ? 2.2 + Math.random() * 2.2 : 14 + Math.random() * 18,
+        phase: Math.random() * Math.PI * 2,
+        alpha: isSparkle ? 0.4 + Math.random() * 0.4 : 0.1 + Math.random() * 0.12,
+        isSparkle,
+      });
+    }
+
+    this.ambientFireflies = [];
+    for (let i = 0; i < 18; i++) {
+      const baseX = 90 + Math.random() * 900;
+      const baseY = 980 + Math.random() * 700;
+      this.ambientFireflies.push({
+        x: baseX,
+        y: baseY,
+        baseX,
+        baseY,
+        driftX: 24 + Math.random() * 44,
+        driftY: 16 + Math.random() * 32,
+        speedX: 0.35 + Math.random() * 0.45,
+        speedY: 0.45 + Math.random() * 0.5,
+        radius: 2.5 + Math.random() * 2.8,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  private updateAmbientParticles(dt: number): void {
+    const t = this.totalTime;
+    for (let i = 0; i < this.ambientMist.length; i++) {
+      const m = this.ambientMist[i];
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.isSparkle) {
+        if (m.x > 290 || m.y < 410 || m.y > 570) {
+          m.x = 36 + (i * 19) % 120;
+          m.y = 430 + ((t * 37 + i * 29) % 120);
+        }
+      } else {
+        if (m.x > 270 || m.y > 545) {
+          m.x = 52 + (i * 23) % 100;
+          m.y = 250 + ((t * 29 + i * 31) % 90);
+        }
+      }
+    }
+
+    for (let i = 0; i < this.ambientFireflies.length; i++) {
+      const f = this.ambientFireflies[i];
+      f.x = f.baseX + Math.sin(t * f.speedX + f.phase) * f.driftX;
+      f.y = f.baseY + Math.cos(t * f.speedY + f.phase * 1.3) * f.driftY;
+    }
+  }
+
+  private triggerGuardianSpring(g: Guardian, sx: number, sy: number, popDur = 0): void {
+    g.animScaleX = sx;
+    g.animScaleY = sy;
+    this.animScaleVel.set(g.id, { vx: 0, vy: 0 });
+    if (popDur > 0) {
+      g.spawnPopTimer = Math.max(g.spawnPopTimer ?? 0, popDur);
+    }
+  }
+
+  private triggerHitStop(durationSec: number): void {
+    if (this.hitStopCooldown > 0) return;
+    this.hitStopTimer = Math.max(this.hitStopTimer, Math.max(0.035, Math.min(0.055, durationSec)));
+    this.hitStopCooldown = 0.22;
+  }
+
+  private triggerCameraZoomPunch(
+    peakZoom: number,
+    focusX = GAME_WIDTH * 0.5,
+    focusY = GAME_HEIGHT * 0.5
+  ): void {
+    const clampedPeak = Math.max(1.0, Math.min(1.055, peakZoom));
+    if (clampedPeak >= this.cameraZoom) {
+      this.cameraZoom = clampedPeak;
+      this.cameraFocusX = focusX;
+      this.cameraFocusY = focusY;
+      this.cameraZoomVel = Math.max(0, this.cameraZoomVel * 0.2);
+    }
+  }
+
+  private registerFieldReaction(_label: string, color: string, x: number, y: number): void {
+    if (this.reactionComboTimer > 0) {
+      this.reactionCombo += 1;
+    } else {
+      this.reactionCombo = 1;
+    }
+    this.reactionComboTimer = 3.5;
+    this.maxRunReactionCombo = Math.max(this.maxRunReactionCombo, this.reactionCombo);
+
+    if (this.reactionCombo >= 2) {
+      const title =
+        this.reactionCombo >= 5
+          ? 'КАТАКЛИЗМ СТИХИЙ!'
+          : this.reactionCombo >= 3
+            ? 'СТИХИЙНЫЙ ШТОРМ!'
+            : 'СТИХИЙНЫЙ РЕЗОНАНС!';
+      this.comboBadge = {
+        count: this.reactionCombo,
+        title,
+        color,
+        timer: 0,
+        duration: 2.0,
+      };
+      if (this.vfx.length <= 280) {
+        this.vfx.push({
+          kind: 'combo_burst',
+          x,
+          y,
+          color,
+          secondaryColor: '#ffe55c',
+          size: Math.min(220, 120 + this.reactionCombo * 18),
+          t: 0,
+          duration: 0.45,
+        });
+      }
+      audioEngine.playComboChime(this.reactionCombo, x);
+      Storage.recordReactionCombo(this.reactionCombo);
+    }
+  }
+
+  private getGuardianRenderPos(g: Guardian): { x: number; y: number; groundY: number; isArcing: boolean } {
+    if (this.draggingGuardian?.guardian.id === g.id && this.draggingGuardian.moved) {
+      const dragY = this.draggingGuardian.visualY + 30;
+      return { x: this.draggingGuardian.visualX, y: dragY, groundY: dragY + 6, isArcing: false };
+    }
+    if (g.swapArc) {
+      const p = Math.max(0, Math.min(1, g.swapArc.t / g.swapArc.duration));
+      const eased = 1 - Math.pow(1 - p, 3);
+      const gx = g.swapArc.fromX + (g.swapArc.toX - g.swapArc.fromX) * eased;
+      const gy = g.swapArc.fromY + (g.swapArc.toY - g.swapArc.fromY) * eased;
+      const lift = Math.sin(Math.PI * eased) * 58;
+      return { x: gx, y: gy - lift, groundY: gy, isArcing: true };
+    }
+    const pos = this.getSlotPos(g.slotIndex);
+    return { x: pos.x, y: pos.y, groundY: pos.y, isArcing: false };
   }
 
   private computeBookCardRects(): void {
@@ -410,12 +657,26 @@ export class Game {
   public resetGame(openModeModal = false): void {
     this.status = 'playing';
     this.modeModalOpen = openModeModal;
+    this.modeModalOpenedMidRun = false;
     this.runRecorded = false;
     this.lastRunResult = null;
     if (this.mode === 'casual') {
       this.activeMutators.clear();
     }
     this.timeScale = 1;
+    this.ftueStep = Storage.ftueCompleted ? 'done' : 'summon';
+    this.welcomeToastTimer = 0;
+    this.lastTapGuardianId = null;
+    this.lastTapTimeMs = 0;
+    this.microQuests = MICRO_QUESTS.map((q) => ({
+      id: q.id,
+      completed: false,
+      rewarded: false,
+      flashTimer: 0,
+    }));
+    this.questTransitionTimer = 0;
+    this.questCompleteToast = null;
+    this.questPillDoneFade = 0;
     this.baseMaxHp = this.computeModeBaseHp();
     this.baseHp = this.baseMaxHp;
     this.gold = STARTING_GOLD;
@@ -455,7 +716,24 @@ export class Game {
     this.waitingNextWave = false;
     this.bossMusicActive = false;
     this.screenShake = 0;
+    this.cameraZoom = 1.0;
+    this.cameraZoomVel = 0;
+    this.cameraFocusX = GAME_WIDTH * 0.5;
+    this.cameraFocusY = GAME_HEIGHT * 0.5;
+    this.ascensionCascadeQueue = [];
+    this.ritualFlashAlpha = 0;
+    this.titanAwakenedBanner = null;
+    this.ritualSparkTimer = 0;
+    this.reactionCombo = 0;
+    this.reactionComboTimer = 0;
+    this.maxRunReactionCombo = 0;
+    this.comboBadge = null;
+    this.projectileTrailTimers.clear();
     this.ritualSlowMoTimer = 0;
+    this.hitStopTimer = 0;
+    this.hitStopCooldown = 0;
+    this.goldHudScale = 1.0;
+    this.animScaleVel.clear();
     this.idleTimer = 0;
     this.victoryAnimTimer = 0;
     this.fireworkTimer = 0;
@@ -507,6 +785,9 @@ export class Game {
       victoryJumpPhase: Math.random() * Math.PI * 2,
       investedGold: investedGold ?? BASE_SUMMON_COST * RANK_R1_EQUIVALENT[rank],
       totalDamageDealt: 0,
+      animScaleX: 1,
+      animScaleY: 1,
+      spawnPopTimer: 0,
     };
   }
 
@@ -660,7 +941,22 @@ export class Game {
     const toRank: SoloRank = nextLevel === 2 ? 2 : 3;
     let promotedCount = 0;
 
-    // Ascension Wave: promote ALL guardians (egg / hatching / active) across all 14 slots
+    // Expanding golden shockwave ring & camera zoom-punch from the Altar center
+    this.vfx.push({
+      kind: 'shockwave_ring',
+      x: GAME_WIDTH * 0.5,
+      y: 960,
+      color: '#ffe55c',
+      secondaryColor: '#fffbe6',
+      size: 1380,
+      t: 0,
+      duration: 0.72,
+    });
+    this.triggerCameraZoomPunch(1.035, GAME_WIDTH * 0.5, 960);
+
+    // Ascension Wave: promote ALL guardians (egg / hatching / active) immediately for safety,
+    // and queue visual celebrations in a crisp 60ms radial cascade from the Altar
+    const toCelebrate: { guardianId: number; x: number; y: number; dist: number }[] = [];
     for (const g of this.guardians) {
       if (g.rank === fromRank) {
         g.rank = toRank;
@@ -670,15 +966,24 @@ export class Game {
         promotedCount++;
 
         const pos = this.getSlotPos(g.slotIndex);
-        this.vfx.push({
-          kind: 'hatch_glow',
+        toCelebrate.push({
+          guardianId: g.id,
           x: pos.x,
-          y: pos.y - 34,
-          size: 230,
-          t: 0,
-          duration: 0.55,
+          y: pos.y,
+          dist: Math.hypot(pos.x - GAME_WIDTH * 0.5, pos.y - 960),
         });
       }
+    }
+    toCelebrate.sort((a, b) => a.dist - b.dist);
+    for (let i = 0; i < toCelebrate.length; i++) {
+      const entry = toCelebrate[i];
+      this.ascensionCascadeQueue.push({
+        guardianId: entry.guardianId,
+        targetRank: toRank,
+        delay: i * 0.06,
+        x: entry.x,
+        y: entry.y,
+      });
     }
 
     for (const m of this.activeMergeAnimations) {
@@ -839,6 +1144,7 @@ export class Game {
     this.gold -= cost;
     this.summonCount++;
     this.blessedCounter++;
+    this.welcomeToastTimer = 0;
 
     const blessedInterval = this.getBlessedInterval();
     const isBlessed = this.blessedCounter >= blessedInterval;
@@ -950,11 +1256,63 @@ export class Game {
     }
   }
 
+  private updateCameraAndCinematics(rawDt: number): void {
+    const clampedRawDt = Math.min(rawDt, 0.05);
+    // Spring-damped camera zoom return to 1.0 (runs even during hitstop)
+    if (this.cameraZoom !== 1.0 || Math.abs(this.cameraZoomVel) > 0.0001) {
+      const k = 120;
+      const damp = 18;
+      const force = (1.0 - this.cameraZoom) * k - this.cameraZoomVel * damp;
+      this.cameraZoomVel += force * clampedRawDt;
+      this.cameraZoom += this.cameraZoomVel * clampedRawDt;
+      if (this.cameraZoom < 1.0) {
+        this.cameraZoom = 1.0;
+        this.cameraZoomVel = 0;
+      } else if (Math.abs(this.cameraZoom - 1.0) < 0.0004 && Math.abs(this.cameraZoomVel) < 0.004) {
+        this.cameraZoom = 1.0;
+        this.cameraZoomVel = 0;
+      }
+    }
+
+    // Decay fullscreen white-gold awakening flash (~0.45s)
+    if (this.ritualFlashAlpha > 0) {
+      this.ritualFlashAlpha = Math.max(0, this.ritualFlashAlpha - rawDt * (0.82 / 0.45));
+    }
+
+    // Decay Rank VII Awakening Banner
+    if (this.titanAwakenedBanner) {
+      this.titanAwakenedBanner.timer += rawDt;
+      if (this.titanAwakenedBanner.timer >= this.titanAwakenedBanner.duration) {
+        this.titanAwakenedBanner = null;
+      }
+    }
+
+    // Decay Field Reaction Chain Counter & Combo Badge
+    if (this.reactionComboTimer > 0) {
+      this.reactionComboTimer = Math.max(0, this.reactionComboTimer - rawDt);
+      if (this.reactionComboTimer <= 0) {
+        this.reactionCombo = 0;
+      }
+    }
+    if (this.comboBadge) {
+      this.comboBadge.timer += rawDt;
+      if (this.comboBadge.timer >= this.comboBadge.duration) {
+        this.comboBadge = null;
+      }
+    }
+  }
+
   private update(rawDt: number): void {
     this.totalTime += rawDt;
+    this.updateAmbientParticles(rawDt);
+    if (this.shareToastTimer > 0) {
+      this.shareToastTimer = Math.max(0, this.shareToastTimer - rawDt);
+      if (this.shareToastTimer === 0) this.shareToastText = '';
+    }
 
     if (this.status === 'victory') {
       this.victoryAnimTimer += rawDt;
+      this.updateCameraAndCinematics(rawDt);
       this.fireworkTimer -= rawDt;
       if (this.fireworkTimer <= 0) {
         this.fireworkTimer = 0.35;
@@ -969,6 +1327,135 @@ export class Game {
 
     if (this.status !== 'playing' || this.dragonBookOpen || this.modeModalOpen) return;
 
+    const clampedRawDt = Math.min(rawDt, 0.05);
+    this.idleTimer += rawDt;
+    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 35);
+    if (this.hitStopCooldown > 0) this.hitStopCooldown = Math.max(0, this.hitStopCooldown - rawDt);
+    if (this.welcomeToastTimer > 0) {
+      this.welcomeToastTimer = Math.max(0, this.welcomeToastTimer - rawDt);
+    }
+    this.updateCameraAndCinematics(rawDt);
+    this.updateMicroQuests(rawDt);
+
+    // Process cascaded 60ms Ascension Wave visuals using rawDt
+    if (this.ascensionCascadeQueue.length > 0) {
+      for (let i = this.ascensionCascadeQueue.length - 1; i >= 0; i--) {
+        const item = this.ascensionCascadeQueue[i];
+        item.delay -= rawDt;
+        if (item.delay <= 0) {
+          this.ascensionCascadeQueue.splice(i, 1);
+          const g = this.guardians.find((cand) => cand.id === item.guardianId);
+          const pos = g ? this.getSlotPos(g.slotIndex) : { x: item.x, y: item.y };
+          if (g) {
+            this.triggerGuardianSpring(g, 0.82, 1.24, 0.32);
+          }
+          this.vfx.push({
+            kind: 'hatch_glow',
+            x: pos.x,
+            y: pos.y - 34,
+            size: 230,
+            t: 0,
+            duration: 0.55,
+          });
+          this.vfx.push({
+            kind: 'shockwave_ring',
+            x: pos.x,
+            y: pos.y - 18,
+            color: '#ffe55c',
+            secondaryColor: '#fffbe6',
+            size: 165,
+            t: 0,
+            duration: 0.38,
+          });
+          if (this.vfx.length <= 280) {
+            for (let s = 0; s < 8; s++) {
+              const ang = (Math.PI * 2 * s) / 8 + Math.random() * 0.25;
+              const spd = 95 + Math.random() * 110;
+              this.vfx.push({
+                kind: 'spark',
+                x: pos.x,
+                y: pos.y - 36,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd - 45,
+                color: s % 2 === 0 ? '#ffe55c' : '#fff8d4',
+                size: 7 + Math.random() * 4,
+                t: 0,
+                duration: 0.48 + Math.random() * 0.16,
+                rotation: Math.random() * Math.PI,
+                rotSpeed: (Math.random() - 0.5) * 10,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // Smooth damped drag follow + velocity-based horizontal tilt
+    if (this.draggingGuardian) {
+      const dg = this.draggingGuardian;
+      const damp = 1 - Math.exp(-24 * clampedRawDt);
+      dg.visualX += (dg.x - dg.visualX) * damp;
+      dg.visualY += (dg.y - dg.visualY) * damp;
+      const vx = clampedRawDt > 0.0001 ? (dg.visualX - dg.lastX) / clampedRawDt : 0;
+      const targetTilt = Math.max(-0.24, Math.min(0.24, vx * 0.00028));
+      const tiltDamp = 1 - Math.exp(-16 * clampedRawDt);
+      dg.tilt += (targetTilt - dg.tilt) * tiltDamp;
+      dg.lastX = dg.visualX;
+    }
+
+    // Smoothly decay HUD gold pulse scale
+    if (this.goldHudScale > 1.001) {
+      this.goldHudScale += (1.0 - this.goldHudScale) * (1 - Math.exp(-14 * clampedRawDt));
+    } else {
+      this.goldHudScale = 1.0;
+    }
+
+    // Flying gold coins (always continue during hitstop)
+    for (let i = this.goldParticles.length - 1; i >= 0; i--) {
+      const c = this.goldParticles[i];
+      c.t += rawDt * 1.25;
+      if (c.t >= c.duration) {
+        this.gold += c.amount;
+        this.goldHudScale = Math.min(1.26, Math.max(this.goldHudScale, 1.22));
+        this.goldParticles.splice(i, 1);
+      } else {
+        const trailT = (this.coinTrailTimers.get(c) ?? 0) + rawDt;
+        if (trailT >= 0.032) {
+          this.coinTrailTimers.set(c, 0);
+          if (this.vfx.length <= 260) {
+            const p = Math.min(1, c.t / c.duration);
+            const omt = 1 - p;
+            const cx = omt * omt * c.startX + 2 * omt * p * c.ctrlX + p * p * c.endX;
+            const cy = omt * omt * c.startY + 2 * omt * p * c.ctrlY + p * p * c.endY;
+            this.vfx.push({
+              kind: 'trail_glow',
+              x: cx,
+              y: cy,
+              color: '#ffd54a',
+              secondaryColor: '#fff7c2',
+              size: Math.max(10, c.size * 1.25),
+              t: 0,
+              duration: 0.24,
+            });
+          }
+        } else {
+          this.coinTrailTimers.set(c, trailT);
+        }
+      }
+    }
+
+    // Micro-hitstop: briefly pause combat simulation while keeping UI/drag/floating texts alive
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
+      for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = this.floatingTexts[i];
+        ft.t += rawDt;
+        ft.y += ft.vy * rawDt;
+        if (ft.t >= ft.duration) this.floatingTexts.splice(i, 1);
+      }
+      return;
+    }
+
     let worldScale = 1.0;
     if (this.ritualSlowMoTimer > 0) {
       this.ritualSlowMoTimer = Math.max(0, this.ritualSlowMoTimer - rawDt);
@@ -976,8 +1463,6 @@ export class Game {
     }
 
     const dt = rawDt * this.timeScale * worldScale;
-    this.idleTimer += rawDt;
-    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 35);
 
     for (let i = 0; i < this.pedestalCrackTimer.length; i++) {
       if (this.pedestalCrackTimer[i] > 0) {
@@ -1009,19 +1494,9 @@ export class Game {
       }
     }
 
-    // Flying gold coins
-    for (let i = this.goldParticles.length - 1; i >= 0; i--) {
-      const c = this.goldParticles[i];
-      c.t += rawDt * 1.25;
-      if (c.t >= c.duration) {
-        this.gold += c.amount;
-        this.goldParticles.splice(i, 1);
-      }
-    }
-
     this.updateWaves(dt);
     this.updateMergeAnimations(dt, rawDt);
-    this.updateGuardians(dt);
+    this.updateGuardians(dt, clampedRawDt);
     this.updateBossTelegraphs(dt);
     this.updateProjectiles(dt);
     this.updateGroundPuddles(dt);
@@ -1171,6 +1646,7 @@ export class Game {
       baseDamage = 5;
       goldReward = 75;
       this.screenShake = Math.max(this.screenShake, 8);
+      this.triggerCameraZoomPunch(1.032, pt.x, pt.y);
       audioEngine.playSfx('sfx_boss_horn', { x: pt.x, volume: 1.0, cooldownMs: 120 });
     } else if (kind === 'magma_golem') {
       hp = Math.round(1150 * hpScale);
@@ -1179,6 +1655,7 @@ export class Game {
       baseDamage = 6;
       goldReward = 160;
       this.screenShake = Math.max(this.screenShake, 12);
+      this.triggerCameraZoomPunch(1.032, pt.x, pt.y);
       audioEngine.playSfx('sfx_boss_horn', { x: pt.x, volume: 1.0, playbackRate: 0.9, cooldownMs: 120 });
     }
 
@@ -1256,6 +1733,9 @@ export class Game {
       isCommander,
       commanderAura,
       healBlockTimer: 0,
+      displayHp: hp,
+      displayShieldHp: shieldHp,
+      squashTimer: 0,
     });
     this.getEnemyMeta(enemyId).spawnWave = waveNumber;
   }
@@ -1637,10 +2117,145 @@ export class Game {
     return null;
   }
 
+  private findBestFreeCombatSlot(): number {
+    const priority = [3, 4, 5, 1, 2, 0, 7, 6];
+    for (const slot of priority) {
+      if (!this.isSlotOccupied(slot)) return slot;
+    }
+    return -1;
+  }
+
+  private completeFtue(fx?: number, fy?: number): void {
+    if (this.ftueStep === 'done') return;
+    this.ftueStep = 'done';
+    this.welcomeToastTimer = 0;
+    Storage.markFtueCompleted();
+    audioEngine.playUiPopSynth(1.25);
+    const sx = fx ?? GAME_WIDTH * 0.5;
+    const sy = fy ?? 540;
+    if (this.vfx.length < 300) {
+      for (let i = 0; i < 10; i++) {
+        const ang = (Math.PI * 2 * i) / 10 + Math.random() * 0.25;
+        const spd = 95 + Math.random() * 115;
+        this.vfx.push({
+          kind: 'spark',
+          x: sx,
+          y: sy - 24,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 40,
+          color: i % 2 === 0 ? '#ffe55c' : '#73ff9d',
+          size: 7 + Math.random() * 4,
+          t: 0,
+          duration: 0.5 + Math.random() * 0.16,
+          rotation: Math.random() * Math.PI,
+          rotSpeed: (Math.random() - 0.5) * 10,
+        });
+      }
+    }
+    this.addFloatingText('✨ Отлично! В бой!', GAME_WIDTH * 0.5, 420, '#ffe885', 30);
+  }
+
+  private getMicroQuestPillRect(): Rect {
+    if (this.waitingNextWave && this.waveIndex < WAVES.length - 1) {
+      return { x: 18, y: 252, w: 422, h: 56 };
+    }
+    return { x: 18, y: 168, w: 396, h: 60 };
+  }
+
+  private updateMicroQuests(rawDt: number): void {
+    if (this.questTransitionTimer > 0) {
+      this.questTransitionTimer = Math.max(0, this.questTransitionTimer - rawDt);
+    }
+    if (this.questPillDoneFade > 0) {
+      this.questPillDoneFade = Math.max(0, this.questPillDoneFade - rawDt);
+    }
+    if (this.questCompleteToast) {
+      this.questCompleteToast.timer += rawDt;
+      if (this.questCompleteToast.timer >= this.questCompleteToast.duration) {
+        this.questCompleteToast = null;
+      }
+    }
+
+    for (let i = 0; i < MICRO_QUESTS.length; i++) {
+      const def = MICRO_QUESTS[i];
+      const state = this.microQuests[i];
+      if (!state) continue;
+
+      if ((state.flashTimer ?? 0) > 0) {
+        state.flashTimer = Math.max(0, (state.flashTimer ?? 0) - rawDt);
+      }
+
+      if (state.rewarded) continue;
+
+      let satisfied = false;
+      if (def.id === 'wing_r3') {
+        satisfied = this.guardians.some((g) => g.rank >= 3);
+      } else if (def.id === 'altar_lv2') {
+        satisfied = this.altarLevel >= 2;
+      } else if (def.id === 'titan_r7') {
+        satisfied = this.guardians.some((g) => g.rank === 7);
+      }
+
+      if (satisfied) {
+        state.completed = true;
+        state.rewarded = true;
+        state.flashTimer = 1.15;
+        this.questTransitionTimer = 1.15;
+
+        const qr = this.getMicroQuestPillRect();
+        const px = qr.x + qr.w * 0.5;
+        const py = qr.y + qr.h * 0.5;
+
+        this.awardGold(def.rewardGold, px, py, true);
+        audioEngine.playQuestCompleteSynth();
+
+        const burstColors = ['#ffe55c', '#73ff9d', '#fff8d4', '#ffaa3b'];
+        if (this.vfx.length < 280) {
+          for (let c = 0; c < 12; c++) {
+            const ang = (Math.PI * 2 * c) / 12 + Math.random() * 0.2;
+            const spd = 90 + Math.random() * 145;
+            this.vfx.push({
+              kind: c % 2 === 0 ? 'confetti' : 'spark',
+              x: px,
+              y: py,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 50,
+              color: burstColors[c % burstColors.length],
+              size: c % 2 === 0 ? 10 + Math.random() * 4 : 7 + Math.random() * 3,
+              t: 0,
+              duration: 0.72 + Math.random() * 0.25,
+              rotation: Math.random() * Math.PI,
+              rotSpeed: (Math.random() - 0.5) * 12,
+            });
+          }
+        }
+
+        this.questCompleteToast = {
+          title: def.title,
+          reward: def.rewardGold,
+          timer: 0,
+          duration: 2.0,
+        };
+
+        if (this.microQuests.every((q) => q.rewarded)) {
+          this.questPillDoneFade = 2.6;
+        }
+      }
+    }
+  }
+
   private executeMerge(participants: Guardian[], targetSlot: number, res: MergeResultInfo): void {
+    Storage.recordMerge();
+    this.welcomeToastTimer = 0;
+    if (this.ftueStep === 'summon' || this.ftueStep === 'merge') {
+      this.ftueStep = 'position';
+    }
     const targetPos = this.getSlotPos(targetSlot);
     const totalInvested = participants.reduce((sum, g) => sum + g.investedGold, 0);
     const removeIds = new Set(participants.map((g) => g.id));
+    for (const id of removeIds) {
+      this.animScaleVel.delete(id);
+    }
     this.guardians = this.guardians.filter((g) => !removeIds.has(g.id));
     this.selectedId = null;
 
@@ -1710,6 +2325,7 @@ export class Game {
     const idx = this.guardians.indexOf(g);
     if (idx === -1) return;
     const pos = this.getSlotPos(g.slotIndex);
+    this.animScaleVel.delete(g.id);
     this.guardians.splice(idx, 1);
     if (this.selectedId === g.id) {
       this.selectedId = null;
@@ -1722,18 +2338,81 @@ export class Game {
   }
 
   private updateMergeAnimations(worldDt: number, rawDt: number): void {
+    this.ritualSparkTimer = Math.max(0, this.ritualSparkTimer - rawDt);
+    let spawnRitualSparksNow = false;
+    if (this.ritualSparkTimer <= 0 && this.activeMergeAnimations.some((m) => m.isTitanRitual && !m.peakFlashTriggered)) {
+      this.ritualSparkTimer = 0.032;
+      spawnRitualSparksNow = true;
+    }
+
     for (let i = this.activeMergeAnimations.length - 1; i >= 0; i--) {
       const m = this.activeMergeAnimations[i];
       m.t += m.isTitanRitual ? rawDt : worldDt;
       const progress = m.t / m.duration;
       const frameIdx = Math.min(17, Math.floor(progress * 18));
 
+      // Inward-spiraling elemental sparks toward the Rank VII ritual core
+      if (m.isTitanRitual && !m.peakFlashTriggered && spawnRitualSparksNow && this.vfx.length <= 260) {
+        const titanSpec = getTitanSpec(m.resultDragonId);
+        const centerX = m.x;
+        const centerY = m.y - 36;
+        for (let s = 0; s < 2; s++) {
+          const ang = Math.random() * Math.PI * 2;
+          const dist = 130 + Math.random() * 65;
+          const sx = centerX + Math.cos(ang) * dist;
+          const sy = centerY + Math.sin(ang) * dist;
+          const dur = 0.36 + Math.random() * 0.08;
+          // Inward radial velocity + subtle tangential swirl
+          const inSpeed = dist / dur;
+          const swirlSpeed = 140;
+          const vx = -Math.cos(ang) * inSpeed - Math.sin(ang) * swirlSpeed;
+          const vy = -Math.sin(ang) * inSpeed + Math.cos(ang) * swirlSpeed;
+          this.vfx.push({
+            kind: 'spark',
+            x: sx,
+            y: sy,
+            vx,
+            vy,
+            color: s === 0 ? titanSpec.color : (titanSpec.secondaryColor ?? '#ffe55c'),
+            size: 7 + Math.random() * 5,
+            t: 0,
+            duration: dur,
+            rotation: ang,
+            rotSpeed: 8,
+          });
+        }
+      }
+
       if ((progress >= 6 / 18 || frameIdx >= 6) && !m.peakFlashTriggered) {
         m.peakFlashTriggered = true;
 
         if (m.isTitanRitual) {
+          const titanSpec = getTitanSpec(m.resultDragonId);
           this.screenShake = Math.max(this.screenShake, 18);
+          this.ritualFlashAlpha = 0.82;
+          this.triggerCameraZoomPunch(1.05, m.x, m.y);
           audioEngine.playTitanAwakeningSynth(m.x);
+          this.vfx.push({
+            kind: 'shockwave_ring',
+            x: m.x,
+            y: m.y - 32,
+            color: '#ffe55c',
+            secondaryColor: '#fffbe6',
+            size: 980,
+            t: 0,
+            duration: 0.78,
+          });
+          this.vfx.push({
+            kind: 'god_ray',
+            x: m.x,
+            y: m.y - 36,
+            color: titanSpec.color,
+            secondaryColor: titanSpec.secondaryColor ?? '#ffe55c',
+            size: 460,
+            t: 0,
+            duration: 0.85,
+            rotation: Math.random() * Math.PI * 0.5,
+          });
           this.vfx.push({
             kind: 'ring',
             x: m.x,
@@ -1789,7 +2468,15 @@ export class Game {
             titanSpec.id,
             m.investedGold
           );
+          this.triggerGuardianSpring(newGuardian, 0.76, 1.3, 0.36);
           this.guardians.push(newGuardian);
+          this.titanAwakenedBanner = {
+            nameRu: titanSpec.nameRu,
+            color: titanSpec.color,
+            secondaryColor: titanSpec.secondaryColor ?? '#ffe55c',
+            timer: 0,
+            duration: 2.2,
+          };
           this.addFloatingText(`✦ ${titanSpec.nameRu}!`, m.x, m.y - 135, titanSpec.color, 36);
 
           const isNew = Storage.unlockTitan(m.resultDragonId);
@@ -1813,6 +2500,7 @@ export class Game {
             soloSpec.element,
             m.investedGold
           );
+          this.triggerGuardianSpring(newGuardian, 0.76, 1.3, 0.36);
           this.guardians.push(newGuardian);
           this.addFloatingText(
             `${soloSpec.nameRu} ${RANK_ROMAN[m.targetRank]}!`,
@@ -1856,6 +2544,7 @@ export class Game {
       e.shatterTimer = 4.0;
       if (!alreadyActive) {
         this.addFloatingText('РАСКОЛ!', e.x, e.y - 88, '#d48cff', 28);
+        this.registerFieldReaction('РАСКОЛ', '#d48cff', e.x, e.y - 50);
         this.vfx.push({ kind: 'ring', x: e.x, y: e.y, color: '#d48cff', size: 95, t: 0, duration: 0.35 });
       }
     }
@@ -1954,12 +2643,62 @@ export class Game {
     return false;
   }
 
-  private updateGuardians(dt: number): void {
+  private updateGuardians(dt: number, rawDt = dt): void {
+    const springDt = Math.min(rawDt, 0.035);
+    const arcDt = Math.min(rawDt, 0.05);
+    const stiffness = 220;
+    const damping = 16;
+
     for (const g of this.guardians) {
       g.idlePhase += dt;
       if (g.recoil > 0) g.recoil = Math.max(0, g.recoil - dt * 6);
       if (g.attackAnimTimer > 0) g.attackAnimTimer = Math.max(0, g.attackAnimTimer - dt);
       if (g.stunTimer > 0) g.stunTimer = Math.max(0, g.stunTimer - dt);
+
+      if (g.swapArc) {
+        g.swapArc.t += arcDt;
+        if (g.swapArc.t >= g.swapArc.duration) {
+          g.swapArc = undefined;
+          this.triggerGuardianSpring(g, 1.18, 0.84);
+        }
+      }
+
+      if ((g.spawnPopTimer ?? 0) > 0) {
+        g.spawnPopTimer = Math.max(0, (g.spawnPopTimer ?? 0) - springDt);
+      }
+
+      const sx = g.animScaleX ?? 1;
+      const sy = g.animScaleY ?? 1;
+      let vel = this.animScaleVel.get(g.id);
+      if (
+        Math.abs(sx - 1) > 0.001 ||
+        Math.abs(sy - 1) > 0.001 ||
+        (vel && (Math.abs(vel.vx) > 0.001 || Math.abs(vel.vy) > 0.001))
+      ) {
+        if (!vel) {
+          vel = { vx: 0, vy: 0 };
+          this.animScaleVel.set(g.id, vel);
+        }
+        const ax = (1 - sx) * stiffness - vel.vx * damping;
+        const ay = (1 - sy) * stiffness - vel.vy * damping;
+        vel.vx += ax * springDt;
+        vel.vy += ay * springDt;
+        const nextX = Math.max(0.55, Math.min(1.55, sx + vel.vx * springDt));
+        const nextY = Math.max(0.55, Math.min(1.55, sy + vel.vy * springDt));
+        if (
+          Math.abs(nextX - 1) < 0.001 &&
+          Math.abs(nextY - 1) < 0.001 &&
+          Math.abs(vel.vx) < 0.01 &&
+          Math.abs(vel.vy) < 0.01
+        ) {
+          g.animScaleX = 1;
+          g.animScaleY = 1;
+          this.animScaleVel.delete(g.id);
+        } else {
+          g.animScaleX = nextX;
+          g.animScaleY = nextY;
+        }
+      }
 
       if (g.state === 'active') {
         if (g.blinkRemaining > 0) {
@@ -1989,6 +2728,7 @@ export class Game {
         g.stateTimer -= dt;
         if (g.stateTimer <= 0) {
           g.state = 'active';
+          this.triggerGuardianSpring(g, 0.78, 1.28, 0.34);
           const pos = this.getSlotPos(g.slotIndex);
           audioEngine.playSfx('sfx_guardian_aura_chord', { x: pos.x, volume: 0.85, cooldownMs: 65 });
           this.vfx.push({
@@ -2198,10 +2938,14 @@ export class Game {
     this.damageEnemy(enemy, Math.round(dmg), element, armorPen, opts.triggerRecoil ?? true, sourceGuardianId, {
       autoThermalShock: opts.autoThermalShock,
       allowThermalShockShatter: opts.allowThermalShockShatter ?? true,
+      isCrit,
     });
 
-    if (isCrit && !isDarkJudgment) {
-      this.addFloatingText('КРИТ!', enemy.x, enemy.y - 78, '#ffeb6b', 26);
+    if (isCrit) {
+      this.triggerHitStop(0.038);
+      if (!isDarkJudgment) {
+        this.addFloatingText('КРИТ!', enemy.x, enemy.y - 78, '#ffeb6b', 26);
+      }
     }
 
     if (isDarkJudgment && (enemy.abyssMarkDamage ?? 0) > 0 && this.isEnemyAlive(enemy)) {
@@ -2218,6 +2962,7 @@ export class Game {
       const rotBurst = Math.round(2.0 * preHitPoisonDps * preHitPoisonStacks);
       if (rotBurst > 0) {
         this.addFloatingText(`☠️ РАСПАД -${rotBurst}`, enemy.x, enemy.y - 68, '#b05cff', 24);
+        this.registerFieldReaction('РАСПАД', '#b05cff', enemy.x, enemy.y - 50);
         this.damageEnemy(enemy, rotBurst, 'dark', armorPen, false, sourceGuardianId, {
           skipAbyssAccum: true,
           skipThermalShock: true,
@@ -2395,6 +3140,7 @@ export class Game {
     const lordMult = this.isSlotCombat(g.slotIndex) ? this.getElementalLordDamageMult(g) : 1;
 
     g.shotsFired++;
+    this.triggerGuardianSpring(g, 1.12, 0.9);
 
     if (spec.healEveryNShots && g.shotsFired % spec.healEveryNShots === 0) {
       this.healBase(1, mouthX, mouthY - 24);
@@ -2435,6 +3181,7 @@ export class Game {
         const ultDmg = Math.round(damage * (spec.ultBonusMult ?? 1.75));
         audioEngine.playSfx('sfx_explosion_impact', { x: target.x, volume: 1.0, playbackRate: 0.85, cooldownMs: 55 });
         this.screenShake = Math.max(this.screenShake, 7);
+        this.triggerHitStop(0.048);
         this.vfx.push({ kind: 'explosion_fire', x: target.x, y: target.y, size: ultRadius * 1.1, t: 0, duration: 0.45 });
         this.vfx.push({ kind: 'ring', x: target.x, y: target.y, color: '#ffaa3b', size: ultRadius, t: 0, duration: 0.42 });
         this.addFloatingText('☄️ КАТАКЛИЗМ!', target.x, target.y - 88, '#ffd466', 28);
@@ -2482,6 +3229,7 @@ export class Game {
 
         audioEngine.playSfx('sfx_explosion_impact', { x: target.x, volume: 1.0, playbackRate: 0.78, cooldownMs: 55 });
         this.screenShake = Math.max(this.screenShake, 10);
+        this.triggerHitStop(0.048);
         this.addFloatingText('☄️ МЕТЕОРЫ ИГНИСА!', target.x, target.y - 96, '#ffd147', 30);
 
         for (const mp of meteorPoints) {
@@ -2514,6 +3262,7 @@ export class Game {
       if (g.rank === 6 && 'ultFreezeDuration' in spec && spec.ultFreezeDuration) {
         const ultRadius = spec.ultAoeRadius ?? 225;
         audioEngine.playSfx('sfx_frost_breath', { x: target.x, volume: 1.0, playbackRate: 0.85, cooldownMs: 55 });
+        this.triggerHitStop(0.048);
         this.vfx.push({ kind: 'splash_water', x: target.x, y: target.y, size: ultRadius * 0.9, t: 0, duration: 0.45 });
         this.vfx.push({ kind: 'ring', x: target.x, y: target.y, color: '#9be7ff', size: ultRadius, t: 0, duration: 0.48 });
         this.addFloatingText('❄️ АБСОЛЮТНЫЙ НОЛЬ!', target.x, target.y - 88, '#9be7ff', 28);
@@ -2539,6 +3288,7 @@ export class Game {
       // 4. Boreas VII Ult: Global Map Freeze (1.5s, bosses 0.75s) + brittle +35%
       if (g.rank === 7 && 'ultGlobalFreezeDuration' in spec && spec.ultGlobalFreezeDuration) {
         audioEngine.playSfx('sfx_frost_breath', { x: GAME_WIDTH * 0.5, volume: 1.0, playbackRate: 0.76, cooldownMs: 55 });
+        this.triggerHitStop(0.048);
         this.vfx.push({ kind: 'ring', x: padX, y: padY - 24, color: '#9be7ff', size: 680, t: 0, duration: 0.55 });
         this.addFloatingText('❄️ ВЕЧНАЯ МЕРЗЛОТА!', GAME_WIDTH * 0.5, 420, '#c7f5ff', 32);
 
@@ -2578,6 +3328,7 @@ export class Game {
           .slice(0, spec.ultTargets);
         const ultDmg = Math.round(damage * (spec.ultBonusMult ?? 1.5));
         audioEngine.playSfx('sfx_guardian_aura_chord', { x: mouthX, volume: 0.9, cooldownMs: 55 });
+        this.triggerHitStop(0.048);
         this.addFloatingText('🌸 ЦВЕТЕНИЕ ЖИЗНИ!', mouthX, mouthY - 40, '#9dff73', 28);
         for (const e of bloomTargets) {
           this.vfx.push({ kind: 'ring', x: e.x, y: e.y, color: '#73ff9d', size: 80, t: 0, duration: 0.38 });
@@ -2598,6 +3349,7 @@ export class Game {
           .filter((e) => this.isEnemyAlive(e))
           .sort((a, b) => b.pathDist - a.pathDist)
           .slice(0, spec.ultRootTargets);
+        this.triggerHitStop(0.048);
         this.addFloatingText('🌳 ГНЕВ ИГГДРАСИЛЯ!', mouthX, mouthY - 42, '#9dff73', 28);
         for (const e of rootTargets) {
           e.rootTimer = Math.max(e.rootTimer ?? 0, spec.ultRootDuration ?? 1.6);
@@ -2614,6 +3366,7 @@ export class Game {
       if (g.rank === 7 && 'ultGlobalDamage' in spec && spec.ultGlobalDamage) {
         const skyDmg = Math.round(spec.ultGlobalDamage * lordMult);
         audioEngine.playSfx('sfx_chain_lightning', { x: GAME_WIDTH * 0.5, volume: 1.0, playbackRate: 0.88, cooldownMs: 55 });
+        this.triggerHitStop(0.048);
         this.addFloatingText('☀️ СОЛНЕЧНЫЙ ЗЕНИТ!', GAME_WIDTH * 0.5, 420, '#ffd94a', 32);
         let beamCount = 0;
         for (const e of [...this.enemies]) {
@@ -2795,6 +3548,7 @@ export class Game {
       const isLightUlt =
         isUltShot && g.rank === 6 && 'ultChainNoDecay' in spec && Boolean(spec.ultChainNoDecay);
       if (isLightUlt) {
+        this.triggerHitStop(0.048);
         this.addFloatingText('⚡ НЕБЕСНЫЙ СУД!', target.x, target.y - 88, '#fff6a6', 28);
       }
 
@@ -2813,6 +3567,7 @@ export class Game {
           totalTargets += 2;
           jumpRadius = Math.max(jumpRadius, 360);
           this.addFloatingText('СВЕРХПРОВОДНИК!', e.x, e.y - 82, '#7ef0ff', 26);
+          this.registerFieldReaction('СВЕРХПРОВОДНИК', '#7ef0ff', e.x, e.y - 50);
         }
       };
 
@@ -3047,6 +3802,7 @@ export class Game {
       p.life -= dt;
       if (p.life <= 0) {
         this.projectileCombatMeta.delete(p.id);
+        this.projectileTrailTimers.delete(p.id);
         this.projectiles.splice(i, 1);
         continue;
       }
@@ -3058,6 +3814,7 @@ export class Game {
         const dist = Math.hypot(dx, dy);
         if (dist < 28) {
           this.onProjectileHit(p, target);
+          this.projectileTrailTimers.delete(p.id);
           this.projectiles.splice(i, 1);
           continue;
         }
@@ -3069,10 +3826,31 @@ export class Game {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
 
+      // Subtle additive glowing trail (throttled ~0.028s per projectile, capped for 60 FPS)
+      const prevTrail = (this.projectileTrailTimers.get(p.id) ?? 0) + dt;
+      if (prevTrail >= 0.028) {
+        this.projectileTrailTimers.set(p.id, 0);
+        if (this.vfx.length <= 260) {
+          this.vfx.push({
+            kind: 'trail_glow',
+            x: p.x,
+            y: p.y,
+            color: ELEMENT_COLORS[p.element],
+            secondaryColor: p.secondaryElement ? ELEMENT_COLORS[p.secondaryElement] : '#ffffff',
+            size: p.rank >= 3 ? 22 : 16,
+            t: 0,
+            duration: 0.22,
+          });
+        }
+      } else {
+        this.projectileTrailTimers.set(p.id, prevTrail);
+      }
+
       if (!target) {
         const hit = this.enemies.find((e) => this.isEnemyAlive(e) && Math.hypot(e.x - p.x, e.y - p.y) < 30);
         if (hit) {
           this.onProjectileHit(p, hit);
+          this.projectileTrailTimers.delete(p.id);
           this.projectiles.splice(i, 1);
         }
       }
@@ -3147,6 +3925,7 @@ export class Game {
 
       audioEngine.playSfx('sfx_explosion_impact', { x: target.x, volume: 0.95, playbackRate: 0.72, cooldownMs: 55 });
       this.screenShake = Math.max(this.screenShake, isErebusUlt ? 11 : 7);
+      this.triggerHitStop(0.048);
       this.vfx.push({ kind: 'ring', x: target.x, y: target.y, color: '#d48cff', size: ultRadius, t: 0, duration: 0.42 });
       this.addFloatingText('🕳️ СИНГУЛЯРНОСТЬ!', target.x, target.y - 92, '#d48cff', 28);
 
@@ -3158,6 +3937,7 @@ export class Game {
             pullBackDist: pullback,
             pullBackBossDist: undefined,
           });
+          e.squashTimer = Math.max(e.squashTimer ?? 0, 0.14);
         }
       }
       return;
@@ -3187,6 +3967,9 @@ export class Game {
   private triggerEnemyDeath(enemy: Enemy, element: ElementType): void {
     enemy.hp = 0;
     enemy.deathTimer = 0.3;
+    if (enemy.kind === 'stone_golem' || enemy.kind === 'magma_golem') {
+      this.triggerHitStop(0.055);
+    }
     this.awardGold(enemy.goldReward, enemy.x, enemy.y, true);
 
     // Boss Trophies: W6 -> Rank 3, W12 -> Rank 4, W15 (first golem) -> Rank 5
@@ -3293,6 +4076,7 @@ export class Game {
 
       this.vfx.push({ kind: 'explosion_fire', x: enemy.x, y: enemy.y, size: detRadius * 1.1, t: 0, duration: 0.42 });
       this.addFloatingText('ВЗРЫВ СПОР!', enemy.x, enemy.y - 72, '#ff8e3b', 28);
+      this.registerFieldReaction('ВЗРЫВ СПОР', '#ff8e3b', enemy.x, enemy.y - 50);
       const affectedNeighbors = this.enemies.filter(
         (near) =>
           near.id !== enemy.id &&
@@ -3381,6 +4165,8 @@ export class Game {
       allowThermalShockShatter?: boolean;
       skipAbyssAccum?: boolean;
       bypassShield?: boolean;
+      isCrit?: boolean;
+      isUltimate?: boolean;
     }
   ): void {
     if (!this.isEnemyAlive(enemy)) return;
@@ -3484,6 +4270,7 @@ export class Game {
         audioEngine.playSfx('sfx_ice_shatter', { x: enemy.x, volume: 0.78, cooldownMs: 55 });
         this.vfx.push({ kind: 'splash_water', x: enemy.x, y: enemy.y, size: 95, t: 0, duration: 0.35 });
         this.addFloatingText('ТЕРМОШОК!', enemy.x, enemy.y - 84, '#ffaa3b', 28);
+        this.registerFieldReaction('ТЕРМОШОК', '#ffaa3b', enemy.x, enemy.y - 50);
         const shatterDmg = Math.max(1, Math.round(rawDamage * 0.5));
         for (const near of [...this.enemies]) {
           if (this.isEnemyAlive(near) && Math.hypot(near.x - enemy.x, near.y - enemy.y) <= 95) {
@@ -3510,6 +4297,16 @@ export class Game {
       enemy.hitRecoilTimer = Math.max(enemy.hitRecoilTimer, 0.14);
     }
 
+    const isStrongHit =
+      Boolean(opts?.isCrit) ||
+      Boolean(opts?.isUltimate) ||
+      enemy.kind === 'stone_golem' ||
+      enemy.kind === 'magma_golem' ||
+      effective >= Math.max(55, enemy.maxHp * 0.14);
+    if (isStrongHit) {
+      enemy.squashTimer = 0.14;
+    }
+
     this.addFloatingText(
       `-${effective}`,
       enemy.x + (Math.random() - 0.5) * 24,
@@ -3522,6 +4319,7 @@ export class Game {
       audioEngine.playSfx('sfx_ice_shatter', { x: enemy.x, volume: 0.78, cooldownMs: 55 });
       this.vfx.push({ kind: 'splash_water', x: enemy.x, y: enemy.y, size: 95, t: 0, duration: 0.35 });
       this.addFloatingText('ТЕРМОШОК!', enemy.x, enemy.y - 84, '#ffaa3b', 28);
+      this.registerFieldReaction('ТЕРМОШОК', '#ffaa3b', enemy.x, enemy.y - 50);
       const shatterDmg = Math.max(1, Math.round(rawDamage * 0.5));
       for (const near of [...this.enemies]) {
         if (this.isEnemyAlive(near) && Math.hypot(near.x - enemy.x, near.y - enemy.y) <= 95) {
@@ -3700,6 +4498,24 @@ export class Game {
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
+
+      const dHp = e.displayHp ?? e.hp;
+      if (dHp > e.hp) {
+        e.displayHp = Math.max(e.hp, dHp - Math.max(e.maxHp * 0.48, (dHp - e.hp) * 4.8) * dt);
+      } else {
+        e.displayHp = e.hp;
+      }
+      const curShield = e.shieldHp ?? 0;
+      const sMax = Math.max(1, e.shieldMaxHp ?? curShield);
+      const dShield = e.displayShieldHp ?? curShield;
+      if (dShield > curShield) {
+        e.displayShieldHp = Math.max(curShield, dShield - Math.max(sMax * 0.48, (dShield - curShield) * 4.8) * dt);
+      } else {
+        e.displayShieldHp = curShield;
+      }
+      if ((e.squashTimer ?? 0) > 0) {
+        e.squashTimer = Math.max(0, (e.squashTimer ?? 0) - dt);
+      }
 
       if (e.deathTimer > 0) {
         e.deathTimer -= dt;
@@ -3946,7 +4762,16 @@ export class Game {
   }
 
   private addFloatingText(text: string, x: number, y: number, color: string, size = 28): void {
-    this.floatingTexts.push({ text, x, y, vy: -55, color, size, t: 0, duration: 0.85 });
+    let adjY = y;
+    for (let iter = 0; iter < 4; iter++) {
+      const collides = this.floatingTexts.some(
+        (ft) => ft.t < 0.45 && Math.abs(ft.x - x) < 72 && Math.abs(ft.y - adjY) < 30
+      );
+      if (!collides) break;
+      adjY -= 30;
+    }
+    adjY = Math.max(60, adjY);
+    this.floatingTexts.push({ text, x, y: adjY, vy: -55, color, size, t: 0, duration: 0.85 });
   }
 
   // ==================== INPUT ====================
@@ -3989,6 +4814,13 @@ export class Game {
           return;
         }
         if (this.dragonBookTab === 'titans') {
+          if (
+            Storage.isTitanUnlocked(this.dragonBookSelectedId) &&
+            this.hitRect(p, this.bookShareTitanBtnRect)
+          ) {
+            void this.handleShareClick(this.dragonBookSelectedId);
+            return;
+          }
           for (const item of this.bookMatrixRects) {
             if (this.hitRect(p, item.rect)) {
               this.dragonBookSelectedId = item.id;
@@ -4012,15 +4844,19 @@ export class Game {
         if (this.hitRect(p, this.modeCasualCardRect)) {
           this.mode = 'casual';
           this.activeMutators.clear();
-          this.baseMaxHp = this.computeModeBaseHp();
-          this.baseHp = this.baseMaxHp;
+          if (!this.modeModalOpenedMidRun) {
+            this.baseMaxHp = this.computeModeBaseHp();
+            this.baseHp = this.baseMaxHp;
+          }
           audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 1.05 });
           return;
         }
         if (this.hitRect(p, this.modeHardCardRect)) {
           this.mode = 'hard';
-          this.baseMaxHp = this.computeModeBaseHp();
-          this.baseHp = this.baseMaxHp;
+          if (!this.modeModalOpenedMidRun) {
+            this.baseMaxHp = this.computeModeBaseHp();
+            this.baseHp = this.baseMaxHp;
+          }
           audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 0.92 });
           return;
         }
@@ -4035,8 +4871,10 @@ export class Game {
             } else {
               this.activeMutators.add(mutId);
             }
-            this.baseMaxHp = this.computeModeBaseHp();
-            this.baseHp = this.baseMaxHp;
+            if (!this.modeModalOpenedMidRun) {
+              this.baseMaxHp = this.computeModeBaseHp();
+              this.baseHp = this.baseMaxHp;
+            }
             audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 1.14 });
             return;
           }
@@ -4044,6 +4882,16 @@ export class Game {
         if (this.hitRect(p, this.modeStartBtnRect)) {
           audioEngine.playSfx('sfx_guardian_aura_chord', { x: p.x, volume: 0.9 });
           this.resetGame(false);
+          return;
+        }
+        if (this.modeModalOpenedMidRun && this.hitRect(p, this.modeContinueBtnRect)) {
+          this.mode = this.modeBeforeModal;
+          this.activeMutators = new Set(this.mutatorsBeforeModal);
+          this.baseMaxHp = this.baseMaxHpBeforeModal;
+          this.baseHp = this.baseHpBeforeModal;
+          this.modeModalOpen = false;
+          this.modeModalOpenedMidRun = false;
+          audioEngine.playUiPopSynth(0.95);
           return;
         }
         return;
@@ -4078,7 +4926,9 @@ export class Game {
       }
 
       if (this.status === 'victory' || this.status === 'defeat') {
-        if (this.hitRect(p, this.endReplayBtnRect)) {
+        if (this.hitRect(p, this.endShareBtnRect)) {
+          void this.handleShareClick();
+        } else if (this.hitRect(p, this.endReplayBtnRect)) {
           audioEngine.playSfx('sfx_tile_swap', { x: p.x });
           this.resetGame(false);
         } else if (this.hitRect(p, this.endModeBtnRect)) {
@@ -4108,8 +4958,20 @@ export class Game {
         return;
       }
       if (this.hitRect(p, this.speedBtnRect)) {
-        this.timeScale = this.timeScale === 1 ? 2 : 1;
-        audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: this.timeScale === 2 ? 1.15 : 0.95 });
+        this.timeScale = this.timeScale === 1 ? 2 : this.timeScale === 2 ? 3 : 1;
+        audioEngine.playUiPopSynth(0.95 + this.timeScale * 0.14);
+        return;
+      }
+      if (this.hitRect(p, this.modeBadgeRect)) {
+        audioEngine.playUiPopSynth(1.05);
+        this.selectedId = null;
+        this.modeBeforeModal = this.mode;
+        this.mutatorsBeforeModal = new Set(this.activeMutators);
+        this.baseHpBeforeModal = this.baseHp;
+        this.baseMaxHpBeforeModal = this.baseMaxHp;
+        this.modeModalOpenedMidRun =
+          this.waveIndex > 0 || this.summonCount > 0 || this.enemies.length > 0;
+        this.modeModalOpen = true;
         return;
       }
 
@@ -4167,7 +5029,19 @@ export class Game {
         if (g.state !== 'active') continue;
         const pos = this.getSlotPos(g.slotIndex);
         if (Math.hypot(p.x - pos.x, p.y - (pos.y - 34)) < 78) {
-          this.draggingGuardian = { guardian: g, startX: p.x, startY: p.y, x: p.x, y: p.y, moved: false };
+          this.draggingGuardian = {
+            guardian: g,
+            startX: p.x,
+            startY: p.y,
+            x: p.x,
+            y: p.y,
+            visualX: pos.x,
+            visualY: pos.y - 30,
+            tilt: 0,
+            lastX: pos.x,
+            moved: false,
+          };
+          audioEngine.playUiPopSynth(1.08);
           audioEngine.playSfx('sfx_guardian_drag', { x: pos.x, volume: 0.85, cooldownMs: 55 });
           return;
         }
@@ -4181,10 +5055,28 @@ export class Game {
             if (this.isSlotOccupied(i)) continue;
             const pos = this.getSlotPos(i);
             if (Math.hypot(p.x - pos.x, p.y - (pos.y - 20)) < 76) {
+              const prevSlot = sel.slotIndex;
+              const fromPos = this.getGuardianRenderPos(sel);
               sel.slotIndex = i;
               sel.pendingAttack = undefined;
+              sel.swapArc = {
+                fromX: fromPos.x,
+                fromY: fromPos.groundY,
+                toX: pos.x,
+                toY: pos.y,
+                t: 0,
+                duration: 0.22,
+              };
               this.selectedId = null;
-              audioEngine.playSfx('sfx_guardian_place', { x: pos.x, volume: 0.9 });
+              audioEngine.playSwapWhooshSynth(pos.x);
+              if (
+                this.ftueStep === 'position' &&
+                i < COMBAT_SLOT_COUNT &&
+                (prevSlot >= COMBAT_SLOT_COUNT ||
+                  !this.guardians.some((g) => g.state === 'active' && g.slotIndex >= COMBAT_SLOT_COUNT))
+              ) {
+                this.completeFtue(pos.x, pos.y);
+              }
               return;
             }
           }
@@ -4236,31 +5128,80 @@ export class Game {
         }
       }
 
+      const dropFromX = dragState.visualX;
+      const dropFromY = dragState.visualY + 30;
+
       if (targetSlot !== -1 && targetSlot !== dragged.slotIndex) {
         const slotMerging = this.activeMergeAnimations.some((m) => m.slotIndex === targetSlot);
         const occupant = this.guardians.find((g) => g.slotIndex === targetSlot);
         const targetPos = this.getSlotPos(targetSlot);
 
         if (slotMerging) {
+          this.triggerGuardianSpring(dragged, 1.18, 0.84);
+          audioEngine.playUiPopSynth(0.92);
           audioEngine.playSfx('sfx_tile_swap', { x: targetPos.x, playbackRate: 0.78 });
         } else if (!occupant) {
+          const oldSlot = dragged.slotIndex;
           dragged.slotIndex = targetSlot;
           dragged.pendingAttack = undefined;
-          audioEngine.playSfx('sfx_guardian_place', { x: targetPos.x, volume: 0.9, cooldownMs: 55 });
+          dragged.swapArc = {
+            fromX: dropFromX,
+            fromY: dropFromY,
+            toX: targetPos.x,
+            toY: targetPos.y,
+            t: 0,
+            duration: 0.22,
+          };
+          audioEngine.playSwapWhooshSynth(targetPos.x);
+          if (
+            this.ftueStep === 'position' &&
+            targetSlot < COMBAT_SLOT_COUNT &&
+            (oldSlot >= COMBAT_SLOT_COUNT ||
+              !this.guardians.some((g) => g.state === 'active' && g.slotIndex >= COMBAT_SLOT_COUNT))
+          ) {
+            this.completeFtue(targetPos.x, targetPos.y);
+          }
         } else {
           const interaction = this.evaluatePairInteraction(dragged, occupant);
           if (interaction.kind === 'merge_ready') {
             this.executeMerge(interaction.participants, targetSlot, interaction.result);
           } else {
-            // Instant Swap positions cleanly!
+            // Parabolic Swap Arc for both guardians
             const oldSlot = dragged.slotIndex;
+            const oldPos = this.getSlotPos(oldSlot);
             dragged.slotIndex = targetSlot;
             occupant.slotIndex = oldSlot;
             dragged.pendingAttack = undefined;
             occupant.pendingAttack = undefined;
-            audioEngine.playSfx('sfx_guardian_place', { x: targetPos.x, volume: 0.85, cooldownMs: 55 });
+            dragged.swapArc = {
+              fromX: dropFromX,
+              fromY: dropFromY,
+              toX: targetPos.x,
+              toY: targetPos.y,
+              t: 0,
+              duration: 0.22,
+            };
+            occupant.swapArc = {
+              fromX: targetPos.x,
+              fromY: targetPos.y,
+              toX: oldPos.x,
+              toY: oldPos.y,
+              t: 0,
+              duration: 0.22,
+            };
+            audioEngine.playSwapWhooshSynth((oldPos.x + targetPos.x) * 0.5);
+            if (
+              this.ftueStep === 'position' &&
+              ((oldSlot >= COMBAT_SLOT_COUNT && targetSlot < COMBAT_SLOT_COUNT) ||
+                (oldSlot < COMBAT_SLOT_COUNT && targetSlot >= COMBAT_SLOT_COUNT))
+            ) {
+              this.completeFtue(targetPos.x, targetPos.y);
+            }
           }
         }
+      } else {
+        this.triggerGuardianSpring(dragged, 1.18, 0.84);
+        audioEngine.playUiPopSynth(0.92);
       }
     };
 
@@ -4270,6 +5211,52 @@ export class Game {
 
   private handleGuardianTap(tapped: Guardian): void {
     const pos = this.getSlotPos(tapped.slotIndex);
+    const nowMs = performance.now();
+
+    // Double-tap auto-deploy from meadow sanctuary onto the best free road combat pedestal
+    if (
+      tapped.state === 'active' &&
+      tapped.slotIndex >= COMBAT_SLOT_COUNT &&
+      this.lastTapGuardianId === tapped.id &&
+      nowMs - this.lastTapTimeMs <= 340
+    ) {
+      const bestSlot = this.findBestFreeCombatSlot();
+      if (bestSlot !== -1) {
+        const toPos = this.getSlotPos(bestSlot);
+        tapped.slotIndex = bestSlot;
+        tapped.pendingAttack = undefined;
+        tapped.swapArc = {
+          fromX: pos.x,
+          fromY: pos.y,
+          toX: toPos.x,
+          toY: toPos.y,
+          t: 0,
+          duration: 0.22,
+        };
+        this.triggerGuardianSpring(tapped, 1.18, 0.84, 0.26);
+        this.selectedId = null;
+        this.lastTapGuardianId = null;
+        this.lastTapTimeMs = 0;
+        audioEngine.playSwapWhooshSynth(toPos.x);
+        this.vfx.push({
+          kind: 'shockwave_ring',
+          x: toPos.x,
+          y: toPos.y - 14,
+          color: ELEMENT_COLORS[tapped.element],
+          secondaryColor: '#fff7c2',
+          size: 130,
+          t: 0,
+          duration: 0.34,
+        });
+        this.addFloatingText('На боевой пост!', toPos.x, toPos.y - 84, '#ffe885', 24);
+        if (this.ftueStep === 'position') {
+          this.completeFtue(toPos.x, toPos.y);
+        }
+        return;
+      }
+    }
+    this.lastTapGuardianId = tapped.id;
+    this.lastTapTimeMs = nowMs;
 
     if (this.selectedId === tapped.id) {
       this.selectedId = null;
@@ -4332,14 +5319,53 @@ export class Game {
       ctx.translate((Math.random() - 0.5) * this.screenShake, (Math.random() - 0.5) * this.screenShake);
     }
 
+    // World/arena layer with Camera Zoom-Punch (keeps HUD, inspector, modals & pointer hitboxes 1:1)
+    ctx.save();
+    if (this.cameraZoom > 1.0004) {
+      const z = this.cameraZoom;
+      const tx = Math.max(GAME_WIDTH * (1 - z), Math.min(0, this.cameraFocusX * (1 - z)));
+      const ty = Math.max(GAME_HEIGHT * (1 - z), Math.min(0, this.cameraFocusY * (1 - z)));
+      ctx.translate(tx, ty);
+      ctx.scale(z, z);
+    }
+
     ctx.drawImage(this.assets.arenaBgFull, 0, 0, GAME_WIDTH, GAME_HEIGHT);
 
     this.renderLivingBattlefield();
+    this.renderVfxAndFloatingText();
+    ctx.restore();
+
     this.renderTopHUD();
+    this.renderMicroQuestPill();
     this.renderBottomActionBar();
     this.renderGoldParticles();
-    this.renderVfxAndFloatingText();
+    this.renderFtueGuide();
     this.renderIdleHint();
+    this.renderWelcomeAndQuestToasts();
+
+    // Fullscreen white-gold awakening flash above world
+    if (this.ritualFlashAlpha > 0.004) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(1, this.ritualFlashAlpha);
+      const fGrad = ctx.createRadialGradient(
+        GAME_WIDTH * 0.5,
+        GAME_HEIGHT * 0.45,
+        40,
+        GAME_WIDTH * 0.5,
+        GAME_HEIGHT * 0.5,
+        GAME_HEIGHT * 0.68
+      );
+      fGrad.addColorStop(0, '#ffffff');
+      fGrad.addColorStop(0.55, '#fff4b8');
+      fGrad.addColorStop(1, 'rgba(255, 224, 102, 0.85)');
+      ctx.fillStyle = fGrad;
+      ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+      ctx.restore();
+    }
+
+    this.renderTitanAwakenedBanner();
+    this.renderComboBadge();
 
     ctx.restore();
 
@@ -4358,6 +5384,120 @@ export class Game {
     else if (this.status === 'paused') this.renderPauseModal();
     else if (this.status === 'victory') this.renderVictoryModal();
     else if (this.status === 'defeat') this.renderDefeatModal();
+
+    if (this.shareToastTimer > 0 && this.shareToastText) {
+      this.renderShareToast();
+    }
+  }
+
+  private renderTitanAwakenedBanner(): void {
+    const b = this.titanAwakenedBanner;
+    if (!b) return;
+    const ctx = this.ctx;
+    const t = b.timer;
+    const dur = b.duration;
+    const fadeOut = t > dur - 0.38 ? Math.max(0, (dur - t) / 0.38) : 1;
+    let slideY = 0;
+    let scale = 1;
+    if (t < 0.24) {
+      const u = t / 0.24;
+      const overshoot = 1 + 0.14 * Math.sin(u * Math.PI);
+      scale = (0.72 + 0.28 * (1 - Math.pow(1 - u, 3))) * overshoot;
+      slideY = -28 * (1 - Math.pow(1 - u, 3));
+    }
+
+    const cx = GAME_WIDTH * 0.5;
+    const cy = 345 + slideY; // Band y = 285..405
+    const w = 880;
+    const h = 112;
+    const text = `✦ ПРОБУЖДЁН: ${b.nameRu}`;
+
+    ctx.save();
+    ctx.globalAlpha = fadeOut;
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+
+    // Additive outer glow
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const glow = ctx.createRadialGradient(0, 0, 20, 0, 0, w * 0.58);
+    glow.addColorStop(0, `${b.secondaryColor}88`);
+    glow.addColorStop(0.55, `${b.color}44`);
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(-w * 0.62, -h * 0.95, w * 1.24, h * 1.9);
+    ctx.restore();
+
+    // Ornate dark-gold plate
+    const bgGrad = ctx.createLinearGradient(0, -h * 0.5, 0, h * 0.5);
+    bgGrad.addColorStop(0, 'rgba(42, 26, 16, 0.96)');
+    bgGrad.addColorStop(1, 'rgba(18, 12, 10, 0.96)');
+    ctx.fillStyle = bgGrad;
+    ctx.strokeStyle = b.secondaryColor;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.roundRect(-w * 0.5, -h * 0.5, w, h, 24);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner elemental accent trim
+    ctx.strokeStyle = b.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-w * 0.5 + 8, -h * 0.5 + 8, w - 16, h - 16, 18);
+    ctx.stroke();
+
+    this.drawFittedOutlinedText(text, 0, 12, w - 72, '#fff7d1', 36, 'center');
+    ctx.restore();
+  }
+
+  private renderComboBadge(): void {
+    const cb = this.comboBadge;
+    if (!cb) return;
+    const ctx = this.ctx;
+    const t = cb.timer;
+    const dur = cb.duration;
+    const fadeOut = t > dur - 0.35 ? Math.max(0, (dur - t) / 0.35) : 1;
+    let popScale = 1;
+    if (t < 0.18) {
+      const u = t / 0.18;
+      popScale = u < 0.62 ? 0.58 + (1.24 - 0.58) * (u / 0.62) : 1.24 + (1.0 - 1.24) * ((u - 0.62) / 0.38);
+    }
+
+    const cx = GAME_WIDTH * 0.5;
+    // Shift safely below titanAwakenedBanner (y=285..405) when both are active
+    const cy = this.titanAwakenedBanner ? 448 : 295;
+    const text = `⚡ COMBO ×${cb.count} · ${cb.title}`;
+
+    ctx.save();
+    ctx.globalAlpha = fadeOut;
+    ctx.translate(cx, cy);
+    ctx.scale(popScale, popScale);
+    ctx.font = '900 24px Nunito, sans-serif';
+    const tw = ctx.measureText(text).width;
+    const w = Math.min(GAME_WIDTH - 64, tw + 68);
+    const h = 58;
+
+    // Additive glow backdrop
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const glow = ctx.createRadialGradient(0, 0, 12, 0, 0, w * 0.58);
+    glow.addColorStop(0, `${cb.color}66`);
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(-w * 0.65, -h, w * 1.3, h * 2);
+    ctx.restore();
+
+    ctx.fillStyle = 'rgba(20, 14, 18, 0.92)';
+    ctx.strokeStyle = cb.color;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.roundRect(-w * 0.5, -h * 0.5, w, h, h * 0.5);
+    ctx.fill();
+    ctx.stroke();
+
+    this.drawFittedOutlinedText(text, 0, 9, w - 34, '#fff8d6', 24, 'center');
+    ctx.restore();
   }
 
   private renderRangeAndRoadCoverage(pos: Vec2, range: number, color: string): void {
@@ -4407,6 +5547,76 @@ export class Game {
     ctx.beginPath();
     ctx.ellipse(entry.x + 12, entry.y, 46 * portalPulse, 30 * portalPulse, -0.3, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+
+    // Castle Gate breathing arcane purple portal & flickering warm pillar torches
+    const gateUv = ENEMY_PATH_FULL_UV[ENEMY_PATH_FULL_UV.length - 1];
+    const gateX = gateUv.x * GAME_WIDTH;
+    const gateY = gateUv.y * GAME_HEIGHT;
+    const gatePulse = 1 + Math.sin(this.totalTime * 2.8) * 0.1;
+    const gateGlowAlpha = 0.24 + (Math.sin(this.totalTime * 2.8) * 0.5 + 0.5) * 0.18;
+    ctx.save();
+    ctx.fillStyle = `rgba(142, 68, 255, ${gateGlowAlpha * 0.55})`;
+    ctx.beginPath();
+    ctx.ellipse(gateX, gateY - 6, 56 * gatePulse, 64 * gatePulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(210, 130, 255, ${gateGlowAlpha})`;
+    ctx.beginPath();
+    ctx.ellipse(gateX, gateY - 6, 30 * gatePulse, 40 * gatePulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Twin warm flickering gate pillar torches
+    for (let s = -1; s <= 1; s += 2) {
+      const tx = gateX + s * 56;
+      const ty = gateY + 14;
+      const flicker =
+        1 +
+        Math.sin(this.totalTime * 11.3 + s * 2.1) * 0.12 +
+        Math.sin(this.totalTime * 17.7 + s) * 0.06;
+      ctx.fillStyle = `rgba(255, 130, 36, ${0.15 * flicker})`;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 38 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 198, 72, ${0.32 * flicker})`;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 18 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 244, 185, ${0.7 * flicker})`;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 6.5 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pre-allocated waterfall/riverbank mist & sparkles (zero per-frame allocations)
+    for (let i = 0; i < this.ambientMist.length; i++) {
+      const m = this.ambientMist[i];
+      const wave = 0.5 + 0.5 * Math.sin(this.totalTime * (m.isSparkle ? 4.2 : 1.6) + m.phase);
+      if (m.isSparkle) {
+        ctx.fillStyle = `rgba(225, 248, 255, ${m.alpha * wave})`;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.radius * (0.7 + wave * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = `rgba(210, 240, 255, ${m.alpha * (0.55 + wave * 0.45)})`;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Pre-allocated drifting golden fireflies over lower sunlit meadow
+    for (let i = 0; i < this.ambientFireflies.length; i++) {
+      const f = this.ambientFireflies[i];
+      const glow = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this.totalTime * 2.7 + f.phase));
+      ctx.fillStyle = `rgba(255, 224, 102, ${0.14 * glow})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.radius * 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 248, 176, ${0.78 * glow})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.radius * (0.75 + glow * 0.35), 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
 
     // Render diegetic Meadow Sanctuary Nests (slots 8..13) & 2 extra stone overlooks (slots 6..7)
@@ -4551,7 +5761,7 @@ export class Game {
     if (this.draggingGuardian?.moved) {
       const dg = this.draggingGuardian.guardian;
       const stats = this.getGuardianCombatStats(dg);
-      const hoverPos = { x: this.draggingGuardian.x, y: this.draggingGuardian.y + 20 };
+      const hoverPos = { x: this.draggingGuardian.visualX, y: this.draggingGuardian.visualY + 20 };
       this.renderRangeAndRoadCoverage(hoverPos, stats.range, ELEMENT_COLORS[dg.element]);
     } else if (this.selectedId !== null) {
       const sel = this.guardians.find((g) => g.id === this.selectedId && g.state === 'active');
@@ -4679,7 +5889,7 @@ export class Game {
     if (activeFocus && activeFocus.rank <= 6) {
       const focusOrigin =
         this.draggingGuardian?.guardian.id === activeFocus.id && this.draggingGuardian.moved
-          ? { x: this.draggingGuardian.x, y: this.draggingGuardian.y }
+          ? { x: this.draggingGuardian.visualX, y: this.draggingGuardian.visualY }
           : this.getSlotPos(activeFocus.slotIndex);
 
       for (const other of this.guardians) {
@@ -4750,7 +5960,8 @@ export class Game {
 
     for (const g of this.guardians) {
       const isDragged = this.draggingGuardian?.guardian.id === g.id && this.draggingGuardian.moved;
-      const pos = isDragged ? { x: this.draggingGuardian!.x, y: this.draggingGuardian!.y + 30 } : this.getSlotPos(g.slotIndex);
+      const renderPos = this.getGuardianRenderPos(g);
+      const dragTilt = isDragged ? this.draggingGuardian!.tilt : 0;
       const isDimmed =
         focusDimActive &&
         activeFocus !== null &&
@@ -4758,8 +5969,8 @@ export class Game {
         !compatibleMap.has(g.id);
       const idleGlint = readyPairIds.has(g.id) ? idleGlintPulse : 0;
       renderables.push({
-        y: isDragged ? 9999 : pos.y,
-        draw: () => this.renderGuardian(g, pos.x, pos.y, isDimmed, idleGlint),
+        y: isDragged ? 9999 : renderPos.isArcing ? renderPos.groundY + 120 : renderPos.y,
+        draw: () => this.renderGuardian(g, renderPos.x, renderPos.y, isDimmed, idleGlint, isDragged, dragTilt, renderPos.groundY),
       });
     }
 
@@ -4984,6 +6195,45 @@ export class Game {
       scaleY = scale;
     }
 
+    if (m.isTitanRitual) {
+      const titanSpec = getTitanSpec(m.resultDragonId);
+      const rayPulse = Math.sin(progress * Math.PI);
+      const rayIntensity = 0.25 + rayPulse * 0.72;
+      const rayLen = 250 + rayPulse * 145;
+      const rayRot = this.totalTime * 1.15;
+      const rayCount = 12;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(m.x, m.y - 36);
+      for (let r = 0; r < rayCount; r++) {
+        const ang = rayRot + (r * Math.PI * 2) / rayCount;
+        const spread = r % 2 === 0 ? 0.14 : 0.08;
+        const rGrad = ctx.createLinearGradient(0, 0, Math.cos(ang) * rayLen, Math.sin(ang) * rayLen);
+        rGrad.addColorStop(0, '#fff9d6');
+        rGrad.addColorStop(0.38, r % 2 === 0 ? '#ffe55c' : titanSpec.color);
+        rGrad.addColorStop(1, 'rgba(255, 229, 92, 0)');
+        ctx.globalAlpha = rayIntensity * (r % 2 === 0 ? 0.48 : 0.34);
+        ctx.fillStyle = rGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(ang - spread) * rayLen, Math.sin(ang - spread) * rayLen);
+        ctx.lineTo(Math.cos(ang + spread) * rayLen, Math.sin(ang + spread) * rayLen);
+        ctx.closePath();
+        ctx.fill();
+      }
+      const coreR = 95 + rayPulse * 55;
+      const coreGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, coreR);
+      coreGrad.addColorStop(0, 'rgba(255, 255, 232, 0.85)');
+      coreGrad.addColorStop(0.5, `${titanSpec.secondaryColor ?? '#ffe55c'}66`);
+      coreGrad.addColorStop(1, 'rgba(255, 229, 92, 0)');
+      ctx.globalAlpha = rayIntensity;
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.globalAlpha = Math.min(1, 0.4 + progress * 0.6);
     const auraW = m.isTitanRitual ? 225 : 155;
@@ -5179,6 +6429,21 @@ export class Game {
     ctx.translate(cx, cy);
     const w = size * 0.56;
     const h = size;
+
+    // Additive glow halo around orbiting crystal
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const haloR = size * (isRelic ? 1.75 : 1.45);
+    const halo = ctx.createRadialGradient(0, 0, size * 0.1, 0, 0, haloR);
+    halo.addColorStop(0, isRelic ? 'rgba(255, 245, 190, 0.55)' : `${secondaryColor}66`);
+    halo.addColorStop(0.5, `${primaryColor}44`);
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     ctx.shadowColor = primaryColor;
     ctx.shadowBlur = isRelic ? 12 : 8;
 
@@ -5223,10 +6488,17 @@ export class Game {
     ctx.restore();
   }
 
-  private drawGoldenCrown(x: number, y: number, gemColor: string): void {
-    const ctx = this.ctx;
+  private drawGoldenCrown(
+    x: number,
+    y: number,
+    gemColor: string,
+    targetCtx: CanvasRenderingContext2D = this.ctx,
+    scale = 1
+  ): void {
+    const ctx = targetCtx;
     ctx.save();
     ctx.translate(x, y);
+    if (scale !== 1) ctx.scale(scale, scale);
     ctx.shadowColor = '#ffe55c';
     ctx.shadowBlur = 14;
 
@@ -5278,21 +6550,26 @@ export class Game {
     x: number,
     y: number,
     primaryColor: string,
-    secondaryColor: string
+    secondaryColor: string,
+    targetCtx: CanvasRenderingContext2D = this.ctx,
+    scale = 1
   ): void {
-    const ctx = this.ctx;
+    const ctx = targetCtx;
     ctx.save();
     ctx.translate(x, y);
+    if (scale !== 1) ctx.scale(scale, scale);
     const pulse = 1 + Math.sin(this.totalTime * 3.4) * 0.05;
 
-    // Luminous plasma core glow behind dragon
-    const glow = ctx.createRadialGradient(0, 0, 10, 0, 0, 104 * pulse);
-    glow.addColorStop(0, 'rgba(255, 250, 210, 0.55)');
-    glow.addColorStop(0.45, `${primaryColor}66`);
+    // Additive luminous plasma core & wing glow behind dragon
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const glow = ctx.createRadialGradient(0, 0, 10, 0, 0, 118 * pulse);
+    glow.addColorStop(0, 'rgba(255, 252, 224, 0.72)');
+    glow.addColorStop(0.45, `${primaryColor}77`);
     glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(0, 0, 104 * pulse, 0, Math.PI * 2);
+    ctx.arc(0, 0, 118 * pulse, 0, Math.PI * 2);
     ctx.fill();
 
     // Symmetric plasma astrolabe wings (left & right)
@@ -5312,6 +6589,7 @@ export class Game {
       }
       ctx.restore();
     }
+    ctx.restore();
 
     // Counter-rotating concentric astrolabe rings
     const rotA = this.totalTime * 0.85;
@@ -5516,7 +6794,10 @@ export class Game {
     x: number,
     y: number,
     isDimmed = false,
-    idleGlint = 0
+    idleGlint = 0,
+    isDragged = false,
+    dragTilt = 0,
+    groundY = y
   ): void {
     const ctx = this.ctx;
     const animT1 = this.assets.guardiansT1Anim[g.element];
@@ -5572,43 +6853,49 @@ export class Game {
     const auraScale =
       g.rank === 7 ? 1.44 : g.rank === 6 ? 1.3 : g.rank === 5 ? 1.18 : g.rank >= 3 ? 1.08 : 0.96;
 
+    // Anchor pedestal/rings to the guardian's home/target slot while dragged or arcing
+    const isArcing = Boolean(g.swapArc);
+    const homePos = this.getSlotPos(g.slotIndex);
+    const pedX = isDragged || isArcing ? homePos.x : x;
+    const pedY = isDragged || isArcing ? homePos.y : y;
+
     // 1. Pedestal by Age / Rank ("3 Ages x Star/Diamond" + Rank 7 Titan)
     if (g.rank === 1) {
-      this.drawDarkStonePedestal(x, y + 6, 48, 22, null);
+      this.drawDarkStonePedestal(pedX, pedY + 6, 48, 22, null);
     } else if (g.rank === 2) {
-      this.drawDarkStonePedestal(x, y + 6, 53, 24, elColor);
+      this.drawDarkStonePedestal(pedX, pedY + 6, 53, 24, elColor);
     } else if (g.rank === 3) {
-      this.drawSilverOctagonPedestal(x, y + 6, 57, 26, false, elColor);
+      this.drawSilverOctagonPedestal(pedX, pedY + 6, 57, 26, false, elColor);
     } else if (g.rank === 4) {
-      this.drawSilverOctagonPedestal(x, y + 6, 61, 28, true, elColor);
+      this.drawSilverOctagonPedestal(pedX, pedY + 6, 61, 28, true, elColor);
     } else if (g.rank === 5) {
-      this.drawSprite(this.assets.auraGold, x, y + 6, 132 * 1.18, 66 * 1.18, 0.5, 0.5);
+      this.drawSprite(this.assets.auraGold, pedX, pedY + 6, 132 * 1.18, 66 * 1.18, 0.5, 0.5);
       ctx.save();
       ctx.strokeStyle = '#ffd54f';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 64, 29, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 64, 29, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     } else if (g.rank === 6) {
-      this.drawSprite(this.assets.auraGold, x, y + 6, 132 * 1.3, 66 * 1.3, 0.5, 0.5);
-      this.drawRainbowSynthesisRing(x, y + 6, 74, 34, 4.2);
+      this.drawSprite(this.assets.auraGold, pedX, pedY + 6, 132 * 1.3, 66 * 1.3, 0.5, 0.5);
+      this.drawRainbowSynthesisRing(pedX, pedY + 6, 74, 34, 4.2);
     } else {
       // Rank 7: Dual-color / Astral Altar (1.44x)
-      this.drawSprite(this.assets.auraGold, x, y + 6, 132 * 1.44, 66 * 1.44, 0.5, 0.5);
+      this.drawSprite(this.assets.auraGold, pedX, pedY + 6, 132 * 1.44, 66 * 1.44, 0.5, 0.5);
       ctx.save();
       ctx.strokeStyle = titanSpec?.color ?? elColor;
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 78, 36, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 78, 36, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.strokeStyle = titanSpec?.secondaryColor ?? '#ffe55c';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 65, 29, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 65, 29, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
-      this.drawTitanCadenceArc(g, titanSpec, x, y + 6);
+      this.drawTitanCadenceArc(g, titanSpec, pedX, pedY + 6);
     }
 
     if (isLordOrAbsolute) {
@@ -5619,7 +6906,7 @@ export class Game {
       ctx.setLineDash([12, 8]);
       ctx.lineDashOffset = -this.totalTime * 35;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 72 * auraScale, 34 * auraScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 72 * auraScale, 34 * auraScale, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -5633,7 +6920,7 @@ export class Game {
       ctx.shadowColor = '#ffe55c';
       ctx.shadowBlur = 16 * idleGlint;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 62 * auraScale, 29 * auraScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 62 * auraScale, 29 * auraScale, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -5643,14 +6930,52 @@ export class Game {
       ctx.strokeStyle = '#ffe55c';
       ctx.lineWidth = 4.5;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 68, 33, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 68, 33, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
     const isAttacking = g.attackAnimTimer > 0;
     const recoilScale = 1 + g.recoil * 0.05;
-    const jumpY = this.status === 'victory' ? Math.abs(Math.sin(g.victoryJumpPhase)) * -26 : 0;
+    const breathe = Math.sin(this.totalTime * 2.6 + g.idlePhase) * 0.022;
+    const springSx = g.animScaleX ?? 1;
+    const springSy = g.animScaleY ?? 1;
+    const dragScale = isDragged ? 1.08 : 1;
+    const finalSx = recoilScale * springSx * (1 + breathe) * dragScale;
+    const finalSy = recoilScale * springSy * (1 - breathe) * dragScale;
+
+    const hoverWave = Math.sin(this.totalTime * 2.2 + g.idlePhase);
+    const hoverY = g.rank >= 3 && !isDragged && !isArcing ? hoverWave * 6.5 : 0;
+    const jumpY = (this.status === 'victory' ? Math.abs(Math.sin(g.victoryJumpPhase)) * -26 : 0) + hoverY;
+
+    // Detached/dynamic ground contact shadow (shrunk while dragged, projected while arcing, inversely pulsing for winged hover)
+    const baseShadowRx = g.rank >= 5 ? 50 : g.rank >= 3 ? 44 : 38;
+    const baseShadowRy = g.rank >= 5 ? 20 : g.rank >= 3 ? 17 : 15;
+    if (isDragged) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 34, baseShadowRx * 0.72, baseShadowRy * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (isArcing) {
+      const liftRatio = Math.max(0, Math.min(1, (groundY - y) / 58));
+      const arcShadowScale = 1 - liftRatio * 0.28;
+      ctx.save();
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.42 - liftRatio * 0.16})`;
+      ctx.beginPath();
+      ctx.ellipse(x, groundY + 6, baseShadowRx * arcShadowScale, baseShadowRy * arcShadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (g.rank >= 3) {
+      const shadowPulse = 1 + hoverWave * 0.08;
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 6, baseShadowRx * shadowPulse, baseShadowRy * shadowPulse, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // 2. Prepare Y-sorted orbitals for Ranks 5 (2 crystals), 6 (3 shards), 7 (4 relic crystals)
     interface OrbitCrystal {
@@ -5744,7 +7069,7 @@ export class Game {
       const fIdx = this.getT2AnimFrameIndex(g);
       const spr = this.resolveGuardianCombatFrame(g, fIdx);
       if (spr) {
-        this.drawGridFrame(spr, x, y + 16 + jumpY, cellH, g.flipX, 0, recoilScale, recoilScale);
+        this.drawGridFrame(spr, x, y + 16 + jumpY, cellH, g.flipX, isDragged ? dragTilt : 0, finalSx, finalSy);
       }
     } else if (hasT1Anim) {
       let fIdx = 0;
@@ -5760,7 +7085,7 @@ export class Game {
       else fIdx = [0, 1, 2, 1][Math.floor(g.idlePhase * 6) % 4];
 
       const cellH = g.rank === 2 ? 172 : 154;
-      this.drawGridFrame(animT1[fIdx], x, y + 12 + jumpY, cellH, g.flipX, 0, recoilScale, recoilScale);
+      this.drawGridFrame(animT1[fIdx], x, y + 12 + jumpY, cellH, g.flipX, isDragged ? dragTilt : 0, finalSx, finalSy);
     }
     ctx.restore();
 
@@ -5782,13 +7107,13 @@ export class Game {
       ctx.save();
       ctx.fillStyle = 'rgba(8, 6, 14, 0.35)';
       ctx.beginPath();
-      ctx.ellipse(x, y - 46, 68, 86, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y - 46 + jumpY, 68, 86, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
     // Pedestal front badge ("★", "★★", "◆", "◆◆", gold "★", "👑", "✦ MAX" with NO merge stars!)
-    this.drawPedestalFrontBadge(g, x, y + 22, isDimmed ? 0 : idleGlint, titanSpec);
+    this.drawPedestalFrontBadge(g, pedX, pedY + 22, isDimmed ? 0 : idleGlint, titanSpec);
 
     // Cooldown bar on combat pedestals (neatly below front badge)
     if (this.isSlotCombat(g.slotIndex)) {
@@ -5796,8 +7121,8 @@ export class Game {
       const haste = this.getNeighborHasteMult(g);
       const cdRatio = Math.max(0, Math.min(1, 1 - g.attackCooldown / (stats.cooldown / haste)));
       const barW = 68;
-      const barX = x - barW * 0.5;
-      const barY = y + 36;
+      const barX = pedX - barW * 0.5;
+      const barY = pedY + 36;
       ctx.fillStyle = 'rgba(0,0,0,0.65)';
       ctx.fillRect(barX, barY, barW, 6);
       ctx.fillStyle = elColor;
@@ -5805,7 +7130,7 @@ export class Game {
     }
 
     if (g.stunTimer > 0) {
-      const stunY = g.rank === 7 ? y - 182 : g.rank === 6 ? y - 190 : y - 140;
+      const stunY = (g.rank === 7 ? y - 182 : g.rank === 6 ? y - 190 : y - 140) + jumpY;
       this.drawOutlinedText('💫', x, stunY, '#ff8866', 26, 'center');
     }
 
@@ -5855,7 +7180,16 @@ export class Game {
       else if (e.attackTimer > 0) frameIdx = 9;
       else if (e.idlePauseTimer > 0) frameIdx = 8;
       else frameIdx = Math.floor(e.walkPhase * 8) % 8;
-      this.drawGridFrame(frames[frameIdx], e.x, e.y, targetCellH, e.flipX);
+
+      const squashT = e.squashTimer ?? 0;
+      let enemyScaleX = 1;
+      let enemyScaleY = 1;
+      if (squashT > 0) {
+        const sq = Math.sin((squashT / 0.14) * Math.PI);
+        enemyScaleX = 1 + sq * 0.14;
+        enemyScaleY = 1 - sq * 0.12;
+      }
+      this.drawGridFrame(frames[frameIdx], e.x, e.y, targetCellH, e.flipX, 0, enemyScaleX, enemyScaleY);
     }
     ctx.restore();
 
@@ -5878,19 +7212,30 @@ export class Game {
     const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
     ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
     ctx.fillRect(barX + 3, barY + 3, barW - 6, barH - 6);
+    if ((e.displayHp ?? e.hp) > e.hp) {
+      const ghostRatio = Math.max(0, Math.min(1, (e.displayHp ?? e.hp) / e.maxHp));
+      ctx.fillStyle = 'rgba(255, 250, 235, 0.92)';
+      ctx.fillRect(barX + 3, barY + 3, (barW - 6) * ghostRatio, barH - 6);
+    }
     ctx.fillStyle = ratio > 0.4 ? '#4ce364' : '#ff4d4d';
     ctx.fillRect(barX + 3, barY + 3, (barW - 6) * ratio, barH - 6);
     ctx.drawImage(this.assets.uiHpBar.canvas, barX, barY, barW, barH);
 
     if (hasShield && e.shieldElement) {
       const sMax = Math.max(1, e.shieldMaxHp ?? e.shieldHp ?? 1);
-      const sRatio = Math.max(0, Math.min(1, (e.shieldHp ?? 0) / sMax));
+      const curShield = e.shieldHp ?? 0;
+      const sRatio = Math.max(0, Math.min(1, curShield / sMax));
       const sBarY = barY - 12;
       ctx.save();
       ctx.fillStyle = 'rgba(10, 14, 22, 0.85)';
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.5;
       ctx.fillRect(barX + 2, sBarY, barW - 4, 8);
+      if ((e.displayShieldHp ?? curShield) > curShield) {
+        const ghostSRatio = Math.max(0, Math.min(1, (e.displayShieldHp ?? curShield) / sMax));
+        ctx.fillStyle = 'rgba(255, 250, 235, 0.92)';
+        ctx.fillRect(barX + 3, sBarY + 1, (barW - 6) * ghostSRatio, 6);
+      }
       ctx.fillStyle = ELEMENT_COLORS[e.shieldElement];
       ctx.fillRect(barX + 3, sBarY + 1, (barW - 6) * sRatio, 6);
       ctx.strokeRect(barX + 2, sBarY, barW - 4, 8);
@@ -6018,13 +7363,51 @@ export class Game {
     this.drawOutlinedText(`${Math.min(this.waveIndex + 1, WAVES.length)}/${WAVES.length}`, 256, 70, '#ffd98e', 27, 'left');
 
     // Glossy Gold Coin Counter
+    ctx.save();
+    if (this.goldHudScale > 1.001) {
+      ctx.translate(456, 61);
+      ctx.scale(this.goldHudScale, this.goldHudScale);
+      ctx.translate(-456, -61);
+    }
     this.drawGoldCoin(415, 60, 20);
     this.drawOutlinedText(`${this.gold}`, 446, 71, '#ffe47a', 32, 'left');
+    ctx.restore();
 
-    // x2 Speed button
+    // x1 / x2 / x3 Speed button
     const sb = this.speedBtnRect;
-    ctx.drawImage(this.assets.btnBlueAction.canvas, sb.x, sb.y, sb.w, sb.h);
-    this.drawOutlinedText(`x${this.timeScale}`, sb.x + sb.w * 0.5, sb.y + 54, '#ffffff', 30, 'center');
+    ctx.save();
+    const speedGrad = ctx.createLinearGradient(sb.x, sb.y, sb.x, sb.y + sb.h);
+    let speedStroke = '#7ec8ff';
+    let speedTextColor = '#ffffff';
+    if (this.timeScale === 1) {
+      speedGrad.addColorStop(0, '#3e8ee8');
+      speedGrad.addColorStop(1, '#1c4d94');
+      speedStroke = '#9be0ff';
+      speedTextColor = '#eef9ff';
+    } else if (this.timeScale === 2) {
+      speedGrad.addColorStop(0, '#ffcb4d');
+      speedGrad.addColorStop(1, '#c46c0a');
+      speedStroke = '#fff1a6';
+      speedTextColor = '#fff7c9';
+      ctx.shadowColor = 'rgba(255, 200, 64, 0.72)';
+      ctx.shadowBlur = 12;
+    } else {
+      speedGrad.addColorStop(0, '#ff6d3b');
+      speedGrad.addColorStop(1, '#a81c1c');
+      speedStroke = '#ffe55c';
+      speedTextColor = '#ffe875';
+      ctx.shadowColor = 'rgba(255, 86, 44, 0.85)';
+      ctx.shadowBlur = 16;
+    }
+    ctx.fillStyle = speedGrad;
+    ctx.strokeStyle = speedStroke;
+    ctx.lineWidth = this.timeScale === 3 ? 4 : 3;
+    ctx.beginPath();
+    ctx.roundRect(sb.x, sb.y, sb.w, sb.h, 18);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    this.drawOutlinedText(`×${this.timeScale}`, sb.x + sb.w * 0.5, sb.y + 54, speedTextColor, 32, 'center');
 
     // Concepts Showcase button
     const cb = this.conceptsBtnRect;
@@ -6051,18 +7434,27 @@ export class Game {
     // Pause button
     this.drawSprite(this.assets.btnPause, this.pauseBtnRect.x + 43, this.pauseBtnRect.y + 43, 86, 86);
 
-    // Compact Mode Pill below top bar (never overlaps centered Boss HP bar at x=270..810)
+    // Compact clickable Mode Pill below top bar (1:1 with this.modeBadgeRect, never overlaps Boss HP bar at x=270..810)
+    const mbadge = this.modeBadgeRect;
     const isHard = this.mode === 'hard';
     const mutCount = isHard ? this.activeMutators.size : 0;
-    const modeTag = isHard ? (mutCount > 0 ? `🔥 HARD +${mutCount}⚡` : '🔥 HARD') : '🌟 ХРОНИКИ';
-    ctx.fillStyle = isHard ? 'rgba(54, 18, 16, 0.88)' : 'rgba(22, 36, 26, 0.86)';
+    const modeTag = isHard ? (mutCount > 0 ? `🔥 HARD +${mutCount}⚡ ▾` : '🔥 HARD ▾') : '🌟 ХРОНИКИ ▾';
+    ctx.fillStyle = isHard ? 'rgba(54, 18, 16, 0.90)' : 'rgba(22, 36, 26, 0.88)';
     ctx.strokeStyle = isHard ? '#ff6a3d' : '#73ff9d';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(18, 120, 218, 36, 12);
+    ctx.roundRect(mbadge.x, mbadge.y, mbadge.w, mbadge.h, 13);
     ctx.fill();
     ctx.stroke();
-    this.drawOutlinedText(modeTag, 127, 145, isHard ? '#ffd2a6' : '#c6ffd6', 18, 'center');
+    this.drawFittedOutlinedText(
+      modeTag,
+      mbadge.x + mbadge.w * 0.5,
+      mbadge.y + mbadge.h * 0.5 + 7,
+      mbadge.w - 18,
+      isHard ? '#ffd2a6' : '#c6ffd6',
+      18,
+      'center'
+    );
 
     // 4 Interest Treasure Chests near Castle Gate (top-right wall, x: 822..1064)
     const tr = this.treasuryChestRect;
@@ -6208,16 +7600,24 @@ export class Game {
       this.guardians.length + this.activeMergeAnimations.length >= TOTAL_SLOT_COUNT;
 
     if (action) {
+      const ftuePulse =
+        this.ftueStep === 'merge' ? 0.5 + 0.5 * Math.sin(this.totalTime * 7) : 0;
       const grad = ctx.createLinearGradient(mb.x, mb.y, mb.x, mb.y + mb.h);
       grad.addColorStop(0, '#44d678');
       grad.addColorStop(1, '#1a7a3e');
+      ctx.save();
       ctx.fillStyle = grad;
-      ctx.strokeStyle = '#ffe55c';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = ftuePulse > 0 ? '#fff6a6' : '#ffe55c';
+      ctx.lineWidth = ftuePulse > 0 ? 4 + ftuePulse * 3.5 : 4;
+      if (ftuePulse > 0) {
+        ctx.shadowColor = `rgba(255, 229, 92, ${0.55 + ftuePulse * 0.45})`;
+        ctx.shadowBlur = 12 + ftuePulse * 14;
+      }
       ctx.beginPath();
       ctx.roundRect(mb.x, mb.y, mb.w, mb.h, 24);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
       this.drawFittedOutlinedText(action.labelTop, mb.x + mb.w * 0.5, mb.y + 54, mb.w - 22, '#ffffff', 21, 'center');
       this.drawFittedOutlinedText(action.labelBottom, mb.x + mb.w * 0.5, mb.y + 92, mb.w - 22, '#ffe885', 17, 'center');
     } else if (boardFullNoMerge) {
@@ -6338,25 +7738,34 @@ export class Game {
       ctx.stroke();
 
       this.drawFittedOutlinedText(
-        `⬆️ АЛТАРЬ ${RANK_ROMAN[nextLevel]} (${upgradeCost}🪙)`,
+        `▲ АЛТАРЬ ${RANK_ROMAN[nextLevel]}`,
         rb.x + rb.w * 0.5,
-        rb.y + 52,
-        rb.w - 22,
-        canUpgrade ? '#ffffff' : '#c7b495',
-        20,
+        rb.y + 42,
+        rb.w - 24,
+        canUpgrade ? '#ffffff' : '#dfd0b4',
+        21,
         'center'
+      );
+      this.drawGoldCoin(rb.x + rb.w * 0.5 - 38, rb.y + 68, 12);
+      this.drawOutlinedText(
+        `${upgradeCost}`,
+        rb.x + rb.w * 0.5 - 19,
+        rb.y + 76,
+        canUpgrade ? '#fff4b8' : '#e6cfa3',
+        21,
+        'left'
       );
       const ascendHint =
         ascendCount > 0
-          ? `Возвыш. R${fromRank}→R${nextLevel} (↑${ascendCount})`
+          ? `Возвыш. R${fromRank}→R${nextLevel} (+${ascendCount})`
           : `Волна Возвыш. R${fromRank}→R${nextLevel}`;
       this.drawFittedOutlinedText(
         ascendHint,
         rb.x + rb.w * 0.5,
-        rb.y + 92,
+        rb.y + 108,
         rb.w - 24,
         canUpgrade ? '#fff4b8' : '#9c8b70',
-        17,
+        16,
         'center'
       );
     } else {
@@ -6630,28 +8039,54 @@ export class Game {
       const p = Math.min(1, v.t / v.duration);
       ctx.save();
       if (v.kind === 'explosion_fire') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 1 - p * p;
         const s = v.size * (0.6 + p * 0.65);
+        const coreGrad = ctx.createRadialGradient(v.x, v.y, s * 0.04, v.x, v.y, s * 0.52);
+        coreGrad.addColorStop(0, 'rgba(255, 244, 184, 0.72)');
+        coreGrad.addColorStop(0.5, 'rgba(255, 138, 43, 0.35)');
+        coreGrad.addColorStop(1, 'rgba(255, 64, 0, 0)');
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(v.x, v.y, s * 0.52, 0, Math.PI * 2);
+        ctx.fill();
         this.drawSprite(this.assets.vfxExplosionFire, v.x, v.y, s, s);
+        ctx.restore();
       } else if (v.kind === 'splash_water') {
         ctx.globalAlpha = 1 - p;
         const s = v.size * (0.7 + p * 0.5);
         this.drawSprite(this.assets.vfxSplashWater, v.x, v.y, s, s);
       } else if (v.kind === 'beam_fire' || v.kind === 'beam_frost' || v.kind === 'beam_steam') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
         const spr = v.kind === 'beam_fire' ? this.assets.beamFireBreath : this.assets.beamFrostBreath;
         const ang = Math.atan2((v.targetY ?? v.y) - v.y, (v.targetX ?? v.x) - v.x);
         const w = v.size * (0.8 + p * 0.25);
         const h = w * (spr.height / spr.width);
         ctx.globalAlpha = p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3;
         this.drawSprite(spr, v.x, v.y, w, h, 0.05, 0.5, false, ang);
+        ctx.restore();
       } else if (v.kind === 'beam_sunbloom') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 1 - p;
+        ctx.lineCap = 'round';
         ctx.strokeStyle = v.secondaryColor ?? '#ffe259';
-        ctx.lineWidth = 14 * (1 - p * 0.5);
+        ctx.lineWidth = 22 * (1 - p * 0.45);
+        ctx.globalAlpha = (1 - p) * 0.45;
         ctx.beginPath();
         ctx.moveTo(v.x, v.y);
         ctx.lineTo(v.targetX ?? v.x, v.targetY ?? v.y);
         ctx.stroke();
+        ctx.globalAlpha = 1 - p;
+        ctx.strokeStyle = '#fff9d6';
+        ctx.lineWidth = 9 * (1 - p * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(v.x, v.y);
+        ctx.lineTo(v.targetX ?? v.x, v.targetY ?? v.y);
+        ctx.stroke();
+        ctx.restore();
       } else if (v.kind === 'vortex_lagoon' || v.kind === 'vortex_abyssal') {
         ctx.globalAlpha = 1 - p;
         const r = v.size * (0.45 + p * 0.6);
@@ -6663,28 +8098,143 @@ export class Game {
         ctx.arc(0, 0, r * 0.85, 0, Math.PI * 1.45);
         ctx.stroke();
       } else if (v.kind === 'hatch_glow') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 1 - p;
         const s = v.size * (0.7 + p * 0.4);
         this.drawSprite(this.assets.vfxHatchGlow, v.x, v.y, s, s);
+        ctx.restore();
       } else if (v.kind === 'firework_burst') {
         ctx.globalAlpha = p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3;
         const s = v.size * (0.4 + p * 0.8);
         this.drawSprite(this.assets.vfxFireworkBurst, v.x, v.y, s, s, 0.5, 0.5, false, v.rotation ?? 0);
       } else if (v.kind === 'light_chain' && v.points && v.points.length >= 2) {
-        ctx.globalAlpha = 1 - p;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.globalAlpha = (1 - p) * 0.52;
         ctx.strokeStyle = v.color ?? '#fff280';
-        ctx.lineWidth = v.size;
+        ctx.lineWidth = v.size * 2.4;
         ctx.beginPath();
         ctx.moveTo(v.points[0].x, v.points[0].y);
         for (let i = 1; i < v.points.length; i++) ctx.lineTo(v.points[i].x, v.points[i].y);
         ctx.stroke();
+
+        ctx.globalAlpha = 1 - p;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(2, v.size * 0.62);
+        ctx.beginPath();
+        ctx.moveTo(v.points[0].x, v.points[0].y);
+        for (let i = 1; i < v.points.length; i++) ctx.lineTo(v.points[i].x, v.points[i].y);
+        ctx.stroke();
+        ctx.restore();
       } else if (v.kind === 'ring') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 1 - p;
         ctx.strokeStyle = v.color ?? '#ffffff';
         ctx.lineWidth = 6 * (1 - p) + 1;
         ctx.beginPath();
         ctx.arc(v.x, v.y, v.size * (0.3 + p * 0.8), 0, Math.PI * 2);
         ctx.stroke();
+        ctx.restore();
+      } else if (v.kind === 'shockwave_ring') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const easeOut = 1 - Math.pow(1 - p, 3);
+        const r = Math.max(8, v.size * (0.08 + easeOut * 0.92));
+        const alpha = 1 - p * p;
+        ctx.globalAlpha = alpha * 0.45;
+        ctx.strokeStyle = v.color ?? '#ffe55c';
+        ctx.lineWidth = 22 * (1 - p) + 4;
+        ctx.beginPath();
+        ctx.arc(v.x, v.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = alpha * 0.95;
+        ctx.strokeStyle = v.secondaryColor ?? '#fffbe0';
+        ctx.lineWidth = 7 * (1 - p) + 1.5;
+        ctx.beginPath();
+        ctx.arc(v.x, v.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (v.kind === 'god_ray') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(v.x, v.y);
+        const rot = (v.rotation ?? 0) + p * 0.75;
+        const alpha = p < 0.18 ? p / 0.18 : 1 - (p - 0.18) / 0.82;
+        const rays = 12;
+        const len = v.size * (0.55 + p * 0.65);
+        for (let i = 0; i < rays; i++) {
+          const ang = rot + (i * Math.PI * 2) / rays;
+          const halfSpread = i % 2 === 0 ? 0.13 : 0.075;
+          const rGrad = ctx.createLinearGradient(0, 0, Math.cos(ang) * len, Math.sin(ang) * len);
+          rGrad.addColorStop(0, '#fff9d6');
+          rGrad.addColorStop(0.35, i % 2 === 0 ? (v.color ?? '#ffe55c') : (v.secondaryColor ?? '#ffd147'));
+          rGrad.addColorStop(1, 'rgba(255, 229, 92, 0)');
+          ctx.globalAlpha = alpha * (i % 2 === 0 ? 0.52 : 0.34);
+          ctx.fillStyle = rGrad;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(ang - halfSpread) * len, Math.sin(ang - halfSpread) * len);
+          ctx.lineTo(Math.cos(ang + halfSpread) * len, Math.sin(ang + halfSpread) * len);
+          ctx.closePath();
+          ctx.fill();
+        }
+        const coreR = v.size * 0.34 * (1 - p * 0.35);
+        const cGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, Math.max(8, coreR));
+        cGrad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+        cGrad.addColorStop(0.4, v.color ?? '#ffe55c');
+        cGrad.addColorStop(1, 'rgba(255, 229, 92, 0)');
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.fillStyle = cGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(8, coreR), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (v.kind === 'combo_burst') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(v.x, v.y);
+        const easeOut = 1 - Math.pow(1 - p, 2);
+        const r = v.size * (0.2 + easeOut * 0.85);
+        const alpha = 1 - p;
+        ctx.globalAlpha = alpha * 0.8;
+        ctx.strokeStyle = v.color ?? '#ffe55c';
+        ctx.lineWidth = 8 * (1 - p) + 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const spikes = 8;
+        ctx.strokeStyle = v.secondaryColor ?? '#ffffff';
+        ctx.lineWidth = 4 * (1 - p) + 1;
+        ctx.lineCap = 'round';
+        for (let s = 0; s < spikes; s++) {
+          const ang = (Math.PI * 2 * s) / spikes + p * 0.6;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ang) * r * 0.25, Math.sin(ang) * r * 0.25);
+          ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (v.kind === 'trail_glow') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const r = Math.max(2, v.size * (1 - p * 0.65));
+        const alpha = (1 - p) * (1 - p) * 0.55;
+        const g = ctx.createRadialGradient(v.x, v.y, 0.5, v.x, v.y, r);
+        g.addColorStop(0, v.secondaryColor ?? '#ffffff');
+        g.addColorStop(0.45, v.color ?? '#ffe55c');
+        g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(v.x, v.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       } else if (v.kind === 'egg_beam') {
         ctx.globalAlpha = (1 - p) * 0.7;
         const grad = ctx.createLinearGradient(v.x, v.y - 260, v.x, v.y);
@@ -6693,26 +8243,431 @@ export class Game {
         ctx.fillStyle = grad;
         ctx.fillRect(v.x - 42, v.y - 260, 84, 260);
       } else if (v.kind === 'confetti' || v.kind === 'shard' || v.kind === 'spark') {
-        ctx.globalAlpha = 1 - p;
-        ctx.translate(v.x, v.y);
-        if (v.rotation) ctx.rotate(v.rotation);
-        ctx.fillStyle = v.color ?? '#ffffff';
-        ctx.fillRect(-v.size * 0.5, -v.size * 0.5, v.size, v.size * (v.kind === 'confetti' ? 0.55 : 1));
+        if (v.kind === 'spark') {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 1 - p;
+          ctx.translate(v.x, v.y);
+          if (v.rotation) ctx.rotate(v.rotation);
+          ctx.fillStyle = v.color ?? '#ffe55c';
+          ctx.fillRect(-v.size * 0.5, -v.size * 0.5, v.size, v.size);
+          ctx.restore();
+        } else {
+          ctx.globalAlpha = 1 - p;
+          ctx.translate(v.x, v.y);
+          if (v.rotation) ctx.rotate(v.rotation);
+          ctx.fillStyle = v.color ?? '#ffffff';
+          ctx.fillRect(-v.size * 0.5, -v.size * 0.5, v.size, v.size * (v.kind === 'confetti' ? 0.55 : 1));
+        }
       }
       ctx.restore();
     }
 
     for (const ft of this.floatingTexts) {
       const p = Math.min(1, ft.t / ft.duration);
+      let popScale = 1;
+      if (ft.t < 0.14) {
+        const u = ft.t / 0.14;
+        popScale = u < 0.6 ? 0.45 + (1.24 - 0.45) * (u / 0.6) : 1.24 + (1.0 - 1.24) * ((u - 0.6) / 0.4);
+      }
       ctx.save();
       ctx.globalAlpha = p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3;
-      this.drawOutlinedText(ft.text, ft.x, ft.y, ft.color, ft.size, 'center');
+      ctx.translate(ft.x, ft.y);
+      ctx.scale(popScale, popScale);
+      this.drawOutlinedText(ft.text, 0, 0, ft.color, ft.size, 'center');
       ctx.restore();
     }
   }
 
+  private renderMicroQuestPill(): void {
+    if (this.status !== 'playing' || this.dragonBookOpen || this.modeModalOpen) return;
+
+    const flashingIdx = this.microQuests.findIndex((q) => (q.flashTimer ?? 0) > 0);
+    const activeIdx =
+      flashingIdx !== -1 ? flashingIdx : this.microQuests.findIndex((q) => !q.rewarded);
+
+    if (activeIdx === -1 && this.questPillDoneFade <= 0) return;
+
+    const ctx = this.ctx;
+    const qr = this.getMicroQuestPillRect();
+    const isAllDoneBadge = activeIdx === -1;
+    const completedCount = this.microQuests.filter((q) => q.rewarded).length;
+
+    ctx.save();
+    if (isAllDoneBadge) {
+      ctx.globalAlpha = Math.min(1, this.questPillDoneFade / 0.8);
+      ctx.fillStyle = 'rgba(20, 42, 26, 0.90)';
+      ctx.strokeStyle = '#73ff9d';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(qr.x, qr.y, qr.w, qr.h, 15);
+      ctx.fill();
+      ctx.stroke();
+      this.drawFittedOutlinedText(
+        `✦ ${completedCount}/${MICRO_QUESTS.length} Все задания выполнены!`,
+        qr.x + qr.w * 0.5,
+        qr.y + qr.h * 0.5 + 6,
+        qr.w - 24,
+        '#c6ffd6',
+        17,
+        'center'
+      );
+      ctx.restore();
+      return;
+    }
+
+    const def = MICRO_QUESTS[activeIdx];
+    const state = this.microQuests[activeIdx];
+    const isFlashing = (state?.flashTimer ?? 0) > 0;
+    const flashPulse = isFlashing ? 0.5 + 0.5 * Math.sin(this.totalTime * 18) : 0;
+
+    const bgGrad = ctx.createLinearGradient(qr.x, qr.y, qr.x, qr.y + qr.h);
+    if (isFlashing) {
+      bgGrad.addColorStop(0, 'rgba(66, 54, 18, 0.95)');
+      bgGrad.addColorStop(1, 'rgba(34, 48, 22, 0.94)');
+    } else {
+      bgGrad.addColorStop(0, 'rgba(24, 19, 14, 0.88)');
+      bgGrad.addColorStop(1, 'rgba(16, 12, 9, 0.88)');
+    }
+    ctx.fillStyle = bgGrad;
+    ctx.strokeStyle = isFlashing ? '#ffe875' : '#c89b54';
+    ctx.lineWidth = isFlashing ? 3.5 : 2.5;
+    if (isFlashing) {
+      ctx.shadowColor = `rgba(255, 229, 92, ${0.45 + flashPulse * 0.5})`;
+      ctx.shadowBlur = 12 + flashPulse * 10;
+    }
+    ctx.beginPath();
+    ctx.roundRect(qr.x, qr.y, qr.w, qr.h, 15);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    const stepLabel = isFlashing ? '✓' : `${activeIdx + 1}/${MICRO_QUESTS.length}`;
+    ctx.save();
+    ctx.fillStyle = isFlashing ? '#2c7d41' : 'rgba(200, 155, 84, 0.22)';
+    ctx.strokeStyle = isFlashing ? '#73ff9d' : '#c89b54';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(qr.x + 8, qr.y + 10, 46, qr.h - 20, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    this.drawOutlinedText(
+      stepLabel,
+      qr.x + 31,
+      qr.y + qr.h * 0.5 + 6,
+      isFlashing ? '#b8ffd0' : '#ffe599',
+      17,
+      'center'
+    );
+
+    const rewardBadgeW = 72;
+    const textX = qr.x + 62;
+    const textMaxW = qr.w - 62 - rewardBadgeW - 14;
+    this.drawFittedOutlinedText(
+      isFlashing ? `Выполнено! +${def.rewardGold}` : def.title,
+      textX,
+      qr.y + qr.h * 0.5 + 6,
+      textMaxW,
+      isFlashing ? '#b8ffd0' : '#f7ead2',
+      16,
+      'left'
+    );
+
+    const rx = qr.x + qr.w - rewardBadgeW;
+    const ry = qr.y + qr.h * 0.5;
+    this.drawGoldCoin(rx + 12, ry, 10);
+    this.drawOutlinedText(
+      `+${def.rewardGold}`,
+      rx + 26,
+      ry + 6,
+      isFlashing ? '#73ff9d' : '#ffe55c',
+      17,
+      'left'
+    );
+  }
+
+  private renderWelcomeAndQuestToasts(): void {
+    if (this.status !== 'playing' || this.dragonBookOpen || this.modeModalOpen) return;
+    const ctx = this.ctx;
+    const isBetweenWaves = this.waitingNextWave && this.waveIndex < WAVES.length - 1;
+
+    let welcomeBottomY = 0;
+    if (this.welcomeToastTimer > 0) {
+      const alpha = Math.min(1, this.welcomeToastTimer / 0.75);
+      const pw = 620;
+      const ph = 56;
+      const px = (GAME_WIDTH - pw) * 0.5;
+      const py = isBetweenWaves ? 326 : 266;
+      welcomeBottomY = py + ph;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const g = ctx.createLinearGradient(px, py, px, py + ph);
+      g.addColorStop(0, 'rgba(34, 48, 28, 0.94)');
+      g.addColorStop(1, 'rgba(18, 28, 16, 0.94)');
+      ctx.fillStyle = g;
+      ctx.strokeStyle = '#ffe55c';
+      ctx.lineWidth = 3;
+      ctx.shadowColor = 'rgba(255, 229, 92, 0.45)';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 20);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      this.drawFittedOutlinedText(
+        '🛡️ Защити замок! Нажми SUMMON',
+        GAME_WIDTH * 0.5,
+        py + 37,
+        pw - 36,
+        '#ffe885',
+        26,
+        'center'
+      );
+      ctx.restore();
+    }
+
+    if (this.questCompleteToast) {
+      const t = this.questCompleteToast;
+      const p = t.timer / t.duration;
+      const fadeIn = Math.min(1, t.timer / 0.18);
+      const fadeOut = p > 0.72 ? (1 - p) / 0.28 : 1;
+      const alpha = Math.max(0, Math.min(1, fadeIn * fadeOut));
+      const pop = t.timer < 0.18 ? 0.88 + 0.12 * fadeIn : 1;
+
+      const pw = 650;
+      const ph = 64;
+      const cx = GAME_WIDTH * 0.5;
+      let cy = isBetweenWaves ? 360 : 292;
+      if (welcomeBottomY > 0) {
+        cy = Math.max(cy, welcomeBottomY + 18 + ph * 0.5);
+      }
+      if (this.titanAwakenedBanner) {
+        cy = Math.max(cy, 452);
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(cx, cy);
+      ctx.scale(pop, pop);
+      const tg = ctx.createLinearGradient(-pw * 0.5, -ph * 0.5, -pw * 0.5, ph * 0.5);
+      tg.addColorStop(0, 'rgba(46, 78, 32, 0.96)');
+      tg.addColorStop(1, 'rgba(22, 42, 20, 0.96)');
+      ctx.fillStyle = tg;
+      ctx.strokeStyle = '#ffe55c';
+      ctx.lineWidth = 3.5;
+      ctx.shadowColor = 'rgba(255, 229, 92, 0.65)';
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.roundRect(-pw * 0.5, -ph * 0.5, pw, ph, 22);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(cx, cy);
+      ctx.scale(pop, pop);
+      this.drawFittedOutlinedText(
+        `✓ ${t.title.replace(/^🎯\s*/, '')}`,
+        -46,
+        8,
+        pw - 150,
+        '#d8ffe0',
+        21,
+        'center'
+      );
+      this.drawGoldCoin(pw * 0.5 - 102, 0, 14);
+      this.drawOutlinedText(`+${t.reward}`, pw * 0.5 - 82, 8, '#ffe875', 24, 'left');
+      ctx.restore();
+    }
+  }
+
+  private drawFtueCaptionPill(text: string, cx: number, cy: number, strokeColor = '#ffe55c'): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.font = '900 22px Nunito, sans-serif';
+    const textW = Math.min(540, Math.ceil(ctx.measureText(text).width));
+    const pw = Math.max(240, textW + 44);
+    const ph = 48;
+    const clampedX = Math.max(16 + pw * 0.5, Math.min(GAME_WIDTH - 16 - pw * 0.5, cx));
+    const clampedY = Math.max(120 + ph * 0.5, Math.min(GAME_HEIGHT - 190 - ph * 0.5, cy));
+    const rx = clampedX - pw * 0.5;
+    const ry = clampedY - ph * 0.5;
+
+    ctx.fillStyle = 'rgba(18, 14, 12, 0.92)';
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 3;
+    ctx.shadowColor = 'rgba(255, 229, 92, 0.45)';
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, pw, ph, 24);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    this.drawFittedOutlinedText(text, clampedX, clampedY + 8, pw - 28, '#fff7c2', 21, 'center');
+  }
+
+  private drawDiegeticArcGuide(fromPos: Vec2, toPos: Vec2, accentColor: string): void {
+    const ctx = this.ctx;
+    const midX = (fromPos.x + toPos.x) * 0.5;
+    const dist = Math.hypot(toPos.x - fromPos.x, toPos.y - fromPos.y);
+    const lift = Math.min(130, Math.max(60, dist * 0.34));
+    const ctrlX = midX;
+    const ctrlY = Math.min(fromPos.y, toPos.y) - lift;
+
+    const cycle = this.totalTime % 1.65;
+    const u = Math.min(1, cycle / 1.05);
+    const ease = u * u * (3 - 2 * u);
+    const omt = 1 - ease;
+    const hx = omt * omt * fromPos.x + 2 * omt * ease * ctrlX + ease * ease * toPos.x;
+    const hy = omt * omt * fromPos.y + 2 * omt * ease * ctrlY + ease * ease * toPos.y;
+    const alpha = cycle > 1.3 ? (1.65 - cycle) / 0.35 : Math.min(1, cycle / 0.2);
+
+    ctx.save();
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([14, 12]);
+    ctx.lineDashOffset = -this.totalTime * 54;
+    ctx.globalAlpha = 0.85;
+    ctx.shadowColor = accentColor;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.moveTo(fromPos.x, fromPos.y - 24);
+    ctx.quadraticCurveTo(ctrlX, ctrlY - 24, toPos.x, toPos.y - 24);
+    ctx.stroke();
+    ctx.restore();
+
+    const pulse = 0.6 + 0.4 * Math.sin(this.totalTime * 6.5);
+    ctx.save();
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 4;
+    ctx.globalAlpha = 0.45 + pulse * 0.45;
+    ctx.beginPath();
+    ctx.ellipse(toPos.x, toPos.y - 12, 54 + pulse * 10, 26 + pulse * 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    this.drawSprite(this.assets.uiPointerHand, hx + 24, hy + 18, 108, 108, 0.3, 0.2);
+    ctx.restore();
+  }
+
+  private renderFtueGuide(): void {
+    if (
+      this.status !== 'playing' ||
+      this.dragonBookOpen ||
+      this.modeModalOpen ||
+      this.ftueStep === 'done'
+    ) {
+      return;
+    }
+
+    const summonGuide = (caption: string): void => {
+      const sb = this.summonBtnRect;
+      const cx = sb.x + sb.w * 0.5;
+      const bob = Math.sin(this.totalTime * 6) * 10;
+      const pulse = 0.5 + 0.5 * Math.sin(this.totalTime * 6);
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.strokeStyle = '#fff3a6';
+      ctx.lineWidth = 4 + pulse * 3;
+      ctx.shadowColor = `rgba(255, 229, 92, ${0.5 + pulse * 0.4})`;
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.roundRect(sb.x - 4, sb.y - 4, sb.w + 8, sb.h + 2, 32);
+      ctx.stroke();
+      ctx.restore();
+
+      this.drawFtueCaptionPill(caption, cx, sb.y - 54, '#ffe55c');
+      this.drawSprite(
+        this.assets.uiPointerHand,
+        sb.x + sb.w * 0.72,
+        sb.y + sb.h * 0.66 + bob,
+        104,
+        104,
+        0.3,
+        0.2
+      );
+    };
+
+    if (this.ftueStep === 'summon') {
+      if (this.findHintMergePair() !== null) {
+        this.ftueStep = 'merge';
+      } else if (this.guardians.length + this.activeMergeAnimations.length < 2) {
+        summonGuide('Призови помощника!');
+        return;
+      } else if (this.guardians.some((g) => g.state === 'egg' || g.state === 'hatching')) {
+        return;
+      } else {
+        summonGuide('Призови пару для слияния!');
+        return;
+      }
+    }
+
+    if (this.ftueStep === 'merge') {
+      const hint = this.findHintMergePair();
+      if (hint) {
+        const fromPos = this.getSlotPos(hint.fromSlot);
+        const toPos = this.getSlotPos(hint.toSlot);
+        this.drawDiegeticArcGuide(fromPos, toPos, '#ffe55c');
+        const capX = (fromPos.x + toPos.x) * 0.5;
+        const capY = Math.min(fromPos.y, toPos.y) - 148;
+        this.drawFtueCaptionPill('Объедини 1+1 → Сильнее ×2!', capX, capY, '#73ff9d');
+        return;
+      }
+      if (
+        this.activeMergeAnimations.length > 0 ||
+        this.guardians.some((g) => g.state === 'egg' || g.state === 'hatching')
+      ) {
+        return;
+      }
+      summonGuide('Призови пару для слияния!');
+      return;
+    }
+
+    if (this.ftueStep === 'position') {
+      if (
+        this.activeMergeAnimations.length > 0 ||
+        this.guardians.some((g) => g.state === 'egg' || g.state === 'hatching')
+      ) {
+        return;
+      }
+      const hasAnyMeadowGuardian = this.guardians.some((g) => g.slotIndex >= COMBAT_SLOT_COUNT);
+      const meadowDragon = this.guardians.find(
+        (g) => g.state === 'active' && g.slotIndex >= COMBAT_SLOT_COUNT
+      );
+      const bestSlot = this.findBestFreeCombatSlot();
+      if (meadowDragon && bestSlot !== -1) {
+        const fromPos = this.getSlotPos(meadowDragon.slotIndex);
+        const toPos = this.getSlotPos(bestSlot);
+        this.drawDiegeticArcGuide(fromPos, toPos, '#73ff9d');
+        const capX = (fromPos.x + toPos.x) * 0.5;
+        const capY = Math.min(fromPos.y, toPos.y) - 148;
+        this.drawFtueCaptionPill('Перетащи на дорогу (или 2× тап)!', capX, capY, '#73ff9d');
+      } else if (!hasAnyMeadowGuardian || bestSlot === -1) {
+        this.completeFtue();
+      }
+    }
+  }
+
   private renderIdleHint(): void {
-    if (this.status !== 'playing' || this.dragonBookOpen || this.modeModalOpen || this.idleTimer < 6.0) return;
+    if (
+      this.status !== 'playing' ||
+      this.dragonBookOpen ||
+      this.modeModalOpen ||
+      this.ftueStep !== 'done' ||
+      this.idleTimer < 6.0
+    ) {
+      return;
+    }
     const hint = this.findHintMergePair();
     if (!hint) return;
     const start = this.getSlotPos(hint.fromSlot);
@@ -6994,11 +8949,20 @@ export class Game {
         this.drawFittedOutlinedText(
           `Кратко: ${sel.shortAbilityRu}`,
           dx,
-          fy + 520,
+          fy + 508,
           detailW,
           '#b8f2ff',
           18,
           'left'
+        );
+      }
+
+      if (selUnlocked) {
+        this.drawShareButton(
+          this.bookShareTitanBtnRect,
+          this.isGeneratingShareCard ? '⏳ СОЗДАЁМ...' : '📤 ПОДЕЛИТЬСЯ',
+          this.isGeneratingShareCard,
+          24
         );
       }
     } else {
@@ -7443,11 +9407,31 @@ export class Game {
     this.drawOutlinedText(
       `Старт: ${startHp} HP · Макс. цена призыва: ${maxCap}🪙 · Зеркало: ${this.getBlessedSummonInterval()} призывов`,
       GAME_WIDTH * 0.5,
-      1694,
+      this.modeModalOpenedMidRun ? 1684 : 1694,
       '#e8d5b5',
       20,
       'center'
     );
+
+    if (this.modeModalOpenedMidRun) {
+      const cb = this.modeContinueBtnRect;
+      ctx.fillStyle = 'rgba(42, 34, 28, 0.96)';
+      ctx.strokeStyle = '#c8a363';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(cb.x, cb.y, cb.w, cb.h, 20);
+      ctx.fill();
+      ctx.stroke();
+      this.drawFittedOutlinedText(
+        '✕ Продолжить текущий бой',
+        cb.x + cb.w * 0.5,
+        cb.y + cb.h * 0.5 + 8,
+        cb.w - 36,
+        '#f7e6c4',
+        24,
+        'center'
+      );
+    }
 
     ctx.restore();
   }
@@ -7603,12 +9587,13 @@ export class Game {
         38,
         'center'
       );
+      const comboTag = this.maxRunReactionCombo >= 2 ? `  ·  Комбо: ×${this.maxRunReactionCombo}` : '';
       this.drawOutlinedText(
-        `Уклонения: ${this.bossDodges}/${this.bossSlamsTotal}  ·  Проценты: +${this.totalInterestEarned}🪙`,
+        `Уклонения: ${this.bossDodges}/${this.bossSlamsTotal}  ·  Проценты: +${this.totalInterestEarned}🪙${comboTag}`,
         GAME_WIDTH * 0.5,
         758,
         '#f2e4cc',
-        23,
+        21,
         'center'
       );
       const bestRank = Storage.bestHardRank === 'none' ? '—' : Storage.bestHardRank;
@@ -7632,12 +9617,13 @@ export class Game {
         28,
         'center'
       );
+      const comboTag = this.maxRunReactionCombo >= 2 ? `  ·  Макс. комбо: ×${this.maxRunReactionCombo}` : '';
       this.drawOutlinedText(
-        `Проценты за забег: +${this.totalInterestEarned}🪙`,
+        `Проценты за забег: +${this.totalInterestEarned}🪙${comboTag}`,
         GAME_WIDTH * 0.5,
         768,
         '#f2e4cc',
-        24,
+        23,
         'center'
       );
       this.drawOutlinedText(
@@ -7651,6 +9637,12 @@ export class Game {
     }
 
     this.renderEndMvpPanel(160, 948, 760, 294);
+    this.drawShareButton(
+      this.endShareBtnRect,
+      this.isGeneratingShareCard ? '⏳ СОЗДАЁМ КАРТОЧКУ...' : '📤 ПОДЕЛИТЬСЯ',
+      this.isGeneratingShareCard,
+      30
+    );
     this.drawButton(this.endReplayBtnRect, 'Играть снова');
     this.drawButton(this.endModeBtnRect, 'Сменить режим');
     ctx.restore();
@@ -7661,7 +9653,7 @@ export class Game {
     ctx.save();
     ctx.fillStyle = 'rgba(10, 12, 20, 0.78)';
     ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-    this.drawModalBox(160, 500, 760, 1000, 'ПОРАЖЕНИЕ');
+    this.drawModalBox(160, 500, 760, 1018, 'ПОРАЖЕНИЕ');
 
     const modeTitle =
       this.mode === 'hard' ? '🔥 ИСПЫТАНИЕ АРХИМАГА (HARD)' : '🌟 ХРОНИКИ ДОЛИНЫ (CASUAL)';
@@ -7687,12 +9679,13 @@ export class Game {
         36,
         'center'
       );
+      const comboTag = this.maxRunReactionCombo >= 2 ? `  ·  Комбо: ×${this.maxRunReactionCombo}` : '';
       this.drawOutlinedText(
-        `Уклонения: ${this.bossDodges}/${this.bossSlamsTotal}  ·  Проценты: +${this.totalInterestEarned}🪙`,
+        `Уклонения: ${this.bossDodges}/${this.bossSlamsTotal}  ·  Проценты: +${this.totalInterestEarned}🪙${comboTag}`,
         GAME_WIDTH * 0.5,
         836,
         '#f2e4cc',
-        23,
+        21,
         'center'
       );
       const bestRank = Storage.bestHardRank === 'none' ? '—' : Storage.bestHardRank;
@@ -7724,9 +9717,911 @@ export class Game {
     }
 
     this.renderEndMvpPanel(196, 948, 688, 294);
+    this.drawShareButton(
+      this.endShareBtnRect,
+      this.isGeneratingShareCard ? '⏳ СОЗДАЁМ КАРТОЧКУ...' : '📤 ПОДЕЛИТЬСЯ',
+      this.isGeneratingShareCard,
+      30
+    );
     this.drawButton(this.endReplayBtnRect, 'Играть снова');
     this.drawButton(this.endModeBtnRect, 'Сменить режим');
     ctx.restore();
+  }
+
+  private drawShareButton(r: Rect, label: string, busy: boolean, fontSize = 28): void {
+    const ctx = this.ctx;
+    ctx.save();
+    const radius = Math.min(24, r.h * 0.3);
+    const pulse = busy ? 0 : 0.5 + 0.5 * Math.sin(this.totalTime * 4.2);
+
+    ctx.shadowColor = busy ? 'rgba(0, 0, 0, 0.35)' : `rgba(255, 224, 102, ${(0.3 + pulse * 0.28).toFixed(2)})`;
+    ctx.shadowBlur = busy ? 8 : 16 + pulse * 6;
+    ctx.shadowOffsetY = 4;
+
+    const bg = ctx.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
+    if (busy) {
+      bg.addColorStop(0, '#3e544b');
+      bg.addColorStop(1, '#24332d');
+    } else {
+      bg.addColorStop(0, '#28a06c');
+      bg.addColorStop(0.52, '#18754d');
+      bg.addColorStop(1, '#0e4d32');
+    }
+
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = busy ? '#9db0a6' : '#ffe55c';
+    ctx.lineWidth = busy ? 3 : 4.5;
+    ctx.beginPath();
+    ctx.roundRect(r.x, r.y, r.w, r.h, radius);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle top sheen highlight
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    const sheen = ctx.createLinearGradient(r.x, r.y + 4, r.x, r.y + r.h * 0.45);
+    sheen.addColorStop(0, 'rgba(255, 250, 214, 0.28)');
+    sheen.addColorStop(1, 'rgba(255, 250, 214, 0)');
+    ctx.fillStyle = sheen;
+    ctx.beginPath();
+    ctx.roundRect(r.x + 6, r.y + 4, r.w - 12, r.h * 0.4, Math.max(8, radius - 4));
+    ctx.fill();
+    ctx.restore();
+
+    this.drawFittedOutlinedText(
+      label,
+      r.x + r.w * 0.5,
+      r.y + r.h * 0.62,
+      r.w - 32,
+      busy ? '#e2ebe6' : '#fff8d4',
+      fontSize,
+      'center'
+    );
+  }
+
+  private showShareToast(text: string, duration = 2.6): void {
+    this.shareToastText = text;
+    this.shareToastTimer = duration;
+  }
+
+  private renderShareToast(): void {
+    const ctx = this.ctx;
+    const alpha = Math.max(0, Math.min(1, this.shareToastTimer / 0.55));
+    const pw = 620;
+    const ph = 68;
+    const px = (GAME_WIDTH - pw) * 0.5;
+    const py = 114;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const g = ctx.createLinearGradient(px, py, px, py + ph);
+    g.addColorStop(0, 'rgba(24, 58, 42, 0.97)');
+    g.addColorStop(1, 'rgba(12, 26, 20, 0.97)');
+    ctx.fillStyle = g;
+    ctx.strokeStyle = '#ffe55c';
+    ctx.lineWidth = 4;
+    ctx.shadowColor = 'rgba(255, 229, 92, 0.55)';
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, 24);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    this.drawFittedOutlinedText(
+      this.shareToastText,
+      GAME_WIDTH * 0.5,
+      py + 44,
+      pw - 40,
+      '#fff4cc',
+      26,
+      'center'
+    );
+    ctx.restore();
+  }
+
+  private pickShareFeaturedGuardian(): Guardian | null {
+    if (this.guardians.length === 0) return null;
+    const rank7s = this.guardians.filter((g) => g.rank === 7);
+    const pool = rank7s.length > 0 ? rank7s : this.guardians;
+    const sorted = [...pool].sort((a, b) => {
+      const diff = (b.totalDamageDealt ?? 0) - (a.totalDamageDealt ?? 0);
+      if (diff !== 0) return diff;
+      return b.rank - a.rank;
+    });
+    return sorted[0] ?? null;
+  }
+
+  private async handleShareClick(codexTitanId?: TitanId): Promise<void> {
+    if (this.isGeneratingShareCard) return;
+    this.isGeneratingShareCard = true;
+    audioEngine.playUiPopSynth(1.15);
+
+    try {
+      const unlockedCount = Storage.getUnlockedTitanCount();
+      const waveReached = Math.min(WAVES.length, this.status === 'victory' ? WAVES.length : this.waveIndex + 1);
+      const url = 'https://onlineboard.fun/elemental-merge-td/';
+
+      let shareText: string;
+      if (codexTitanId) {
+        const spec = getTitanSpec(codexTitanId);
+        shareText = `✦ Elemental Guardians: пробудил Титана VII «${spec.nameRu}» (64×)! Титанов VII: ${unlockedCount}/15. Играй бесплатно: ${url}`;
+      } else if (this.mode === 'hard') {
+        const res = this.lastRunResult ?? this.computeHardScoreAndRank(this.status === 'victory');
+        const hero = this.pickShareFeaturedGuardian();
+        const heroName = hero ? this.getGuardianDisplaySpec(hero).nameRu : 'Стражи';
+        const outcome = this.status === 'victory' ? 'Победа' : `Волна ${waveReached}/${WAVES.length}`;
+        shareText = `🔥 Elemental Guardians (HARD) — ${outcome}, Ранг ${res.rank}, счёт ${res.score}! MVP: ${heroName}. Титанов VII: ${unlockedCount}/15. ${url}`;
+      } else {
+        const hero = this.pickShareFeaturedGuardian();
+        const heroName = hero ? this.getGuardianDisplaySpec(hero).nameRu : 'Стражи';
+        const outcome = this.status === 'victory' ? 'Победа 18/18!' : `Волна ${waveReached}/${WAVES.length}`;
+        shareText = `🌟 Elemental Guardians (Casual) — ${outcome} MVP: ${heroName}. Титанов VII: ${unlockedCount}/15. Играй бесплатно: ${url}`;
+      }
+
+      const blob = await this.generateShareCardBlob(codexTitanId);
+      if (!blob) {
+        this.showShareToast('Не удалось создать карточку', 2.6);
+        return;
+      }
+
+      const file = new File([blob], 'elemental-guardians-run.png', { type: 'image/png' });
+      const canNativeShare =
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [file] });
+
+      if (canNativeShare) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: 'Elemental Guardians',
+            text: shareText,
+          });
+          this.showShareToast('✨ Карточка отправлена!', 2.2);
+          return;
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            return;
+          }
+          // Fall through to PNG download fallback
+        }
+      }
+
+      const objUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objUrl;
+      link.download = 'elemental-guardians-card.png';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(shareText).catch(() => {});
+      }
+      this.showShareToast('📸 Карточка сохранена!', 2.6);
+    } finally {
+      this.isGeneratingShareCard = false;
+    }
+  }
+
+  public async generateShareCardBlob(codexTitanId?: TitanId): Promise<Blob | null> {
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      try {
+        await Promise.race([
+          document.fonts.ready,
+          new Promise<void>((resolve) => window.setTimeout(resolve, 300)),
+        ]);
+      } catch {
+        // Proceed with fallback fonts
+      }
+    }
+
+    const offCanvas = document.createElement('canvas');
+    offCanvas.width = GAME_WIDTH;
+    offCanvas.height = GAME_HEIGHT;
+    const offCtx = offCanvas.getContext('2d');
+    if (!offCtx) return null;
+
+    const drawText = (
+      text: string,
+      x: number,
+      y: number,
+      color: string,
+      size: number,
+      align: CanvasTextAlign = 'center'
+    ): void => {
+      offCtx.save();
+      offCtx.font = `900 ${size}px Nunito, system-ui, sans-serif`;
+      offCtx.textAlign = align;
+      offCtx.lineJoin = 'round';
+      offCtx.strokeStyle = '#140c08';
+      offCtx.lineWidth = Math.max(4, size * 0.18);
+      offCtx.strokeText(text, x, y);
+      offCtx.fillStyle = color;
+      offCtx.fillText(text, x, y);
+      offCtx.restore();
+    };
+
+    const drawFittedText = (
+      text: string,
+      x: number,
+      y: number,
+      maxW: number,
+      color: string,
+      baseSize: number,
+      align: CanvasTextAlign = 'center'
+    ): void => {
+      let size = baseSize;
+      offCtx.save();
+      while (size > 12) {
+        offCtx.font = `900 ${size}px Nunito, system-ui, sans-serif`;
+        if (offCtx.measureText(text).width <= maxW) break;
+        size -= 1;
+      }
+      offCtx.restore();
+      drawText(text, x, y, color, size, align);
+    };
+
+    const drawWrapped = (
+      text: string,
+      x: number,
+      y: number,
+      maxW: number,
+      lineH: number,
+      color: string,
+      size: number,
+      maxLines: number,
+      align: CanvasTextAlign = 'left'
+    ): number => {
+      offCtx.save();
+      offCtx.font = `800 ${size}px Nunito, system-ui, sans-serif`;
+      const words = text.split(' ');
+      const lines: string[] = [];
+      let line = '';
+      for (const word of words) {
+        const test = line ? `${line} ${word}` : word;
+        if (offCtx.measureText(test).width > maxW && line) {
+          lines.push(line);
+          line = word;
+        } else {
+          line = test;
+        }
+      }
+      if (line) {
+        lines.push(line);
+      }
+      if (lines.length > maxLines) {
+        lines.length = maxLines;
+        let last = lines[maxLines - 1];
+        while (last.length > 1 && offCtx.measureText(`${last}…`).width > maxW) {
+          last = last.slice(0, -1).trimEnd();
+        }
+        lines[maxLines - 1] = `${last}…`;
+      }
+      offCtx.restore();
+      lines.forEach((l, i) => {
+        drawText(l, x, y + i * lineH, color, size, align);
+      });
+      return y + lines.length * lineH;
+    };
+
+    const drawFrameSprite = (spr: SpriteAsset, cx: number, cy: number, targetCellH: number): void => {
+      const refCellH = spr.sourceHeight ?? 584;
+      const unitScale = targetCellH / refCellH;
+      const drawW = spr.width * unitScale;
+      const drawH = spr.height * unitScale;
+      const ax = spr.anchorX ?? 0.5;
+      const ay = spr.anchorY ?? 0.9;
+      offCtx.save();
+      offCtx.drawImage(spr.canvas, cx - drawW * ax, cy - drawH * ay, drawW, drawH);
+      offCtx.restore();
+    };
+
+    const drawOffElementBadge = (el: ElementType, x: number, y: number): number => {
+      const label = ELEMENT_NAMES_RU[el];
+      const fontSize = 20;
+      offCtx.save();
+      offCtx.font = `900 ${fontSize}px Nunito, system-ui, sans-serif`;
+      const tw = offCtx.measureText(label).width;
+      const iconSize = 26;
+      const bw = iconSize + tw + 30;
+      const bh = 38;
+      offCtx.fillStyle = 'rgba(18, 13, 10, 0.92)';
+      offCtx.strokeStyle = ELEMENT_COLORS[el];
+      offCtx.lineWidth = 2.5;
+      offCtx.beginPath();
+      offCtx.roundRect(x, y, bw, bh, bh * 0.5);
+      offCtx.fill();
+      offCtx.stroke();
+      const icon = this.assets.elementIcons[el];
+      if (icon) {
+        offCtx.drawImage(
+          icon.canvas,
+          x + 10,
+          y + (bh - iconSize) * 0.5,
+          iconSize,
+          iconSize
+        );
+      }
+      drawText(label, x + iconSize + 16, y + bh * 0.7, ELEMENT_COLORS[el], fontSize, 'left');
+      offCtx.restore();
+      return bw;
+    };
+
+    // Resolve featured hero
+    const isCodexShare = codexTitanId !== undefined;
+    const codexSpec = codexTitanId ? getTitanSpec(codexTitanId) : null;
+    const featuredGuardian = !codexSpec ? this.pickShareFeaturedGuardian() : null;
+    const featuredTitan =
+      codexSpec ?? (featuredGuardian ? this.getGuardianTitanSpec(featuredGuardian) : null);
+    const featuredSolo =
+      !featuredTitan && featuredGuardian
+        ? this.getGuardianDisplaySpec(featuredGuardian)
+        : !featuredTitan
+          ? getSoloSpec('fire', 1)
+          : null;
+
+    const heroRank: DragonRank = featuredTitan ? 7 : featuredGuardian ? featuredGuardian.rank : 1;
+    const heroElements: ElementType[] = featuredTitan
+      ? featuredTitan.elements
+      : featuredGuardian
+        ? this.getGuardianElements(featuredGuardian)
+        : ['fire'];
+    const heroColor = featuredTitan
+      ? featuredTitan.color
+      : featuredSolo?.color ?? ELEMENT_COLORS[heroElements[0]];
+    const heroSecondaryColor = featuredTitan
+      ? featuredTitan.secondaryColor
+      : '#ffe599';
+    const heroName = featuredTitan
+      ? featuredTitan.nameRu
+      : featuredSolo?.nameRu ?? 'Огненный Страж';
+
+    let heroSubtitle = '';
+    if (featuredTitan) {
+      heroSubtitle = featuredTitan.isPrimordialAbsolute
+        ? featuredTitan.domainDescRu ?? featuredTitan.shortAbilityRu ?? ''
+        : featuredTitan.shortAbilityRu ?? `Синтез: ${ELEMENT_NAMES_RU[featuredTitan.recipe[0]]} + ${ELEMENT_NAMES_RU[featuredTitan.recipe[1]]}`;
+    } else if (featuredGuardian && featuredSolo) {
+      heroSubtitle = `${RANK_TITLES_RU[featuredGuardian.rank]} · Урон за забег: ${this.formatDamage(featuredGuardian.totalDamageDealt ?? 0)}`;
+    } else {
+      heroSubtitle = '2-Merge (1+1) · 15 Мифических Титанов VII';
+    }
+
+    let heroSprite: SpriteAsset | null = null;
+    if (featuredTitan) {
+      heroSprite = this.resolveTitanPortraitFrame(featuredTitan, 0);
+    } else if (featuredGuardian) {
+      if (featuredGuardian.rank >= 3) {
+        heroSprite = this.resolveGuardianCombatFrame(featuredGuardian, 0);
+      } else {
+        heroSprite = this.assets.guardiansT1Anim[featuredGuardian.element]?.[0] ?? null;
+      }
+    } else {
+      heroSprite = this.assets.guardiansT1Anim.fire?.[0] ?? null;
+    }
+
+    // 1. Background & Cinematic Vignette
+    offCtx.save();
+    offCtx.fillStyle = '#0c0e18';
+    offCtx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    if (this.assets.arenaBgFull.complete && this.assets.arenaBgFull.naturalWidth > 0) {
+      offCtx.drawImage(this.assets.arenaBgFull, 0, 0, GAME_WIDTH, GAME_HEIGHT);
+    }
+
+    const vig = offCtx.createRadialGradient(540, 740, 140, 540, 960, 1260);
+    vig.addColorStop(0, 'rgba(10, 12, 22, 0.36)');
+    vig.addColorStop(0.55, 'rgba(10, 12, 22, 0.72)');
+    vig.addColorStop(1, 'rgba(8, 10, 18, 0.94)');
+    offCtx.fillStyle = vig;
+    offCtx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    const topShade = offCtx.createLinearGradient(0, 0, 0, 380);
+    topShade.addColorStop(0, 'rgba(8, 10, 18, 0.85)');
+    topShade.addColorStop(1, 'rgba(8, 10, 18, 0)');
+    offCtx.fillStyle = topShade;
+    offCtx.fillRect(0, 0, GAME_WIDTH, 380);
+
+    const botShade = offCtx.createLinearGradient(0, 1500, 0, GAME_HEIGHT);
+    botShade.addColorStop(0, 'rgba(8, 10, 18, 0)');
+    botShade.addColorStop(1, 'rgba(8, 10, 18, 0.92)');
+    offCtx.fillStyle = botShade;
+    offCtx.fillRect(0, 1500, GAME_WIDTH, GAME_HEIGHT - 1500);
+
+    // Elemental aura wash
+    offCtx.save();
+    offCtx.globalCompositeOperation = 'lighter';
+    const aura = offCtx.createRadialGradient(540, 690, 40, 540, 690, 520);
+    aura.addColorStop(0, `${heroColor}44`);
+    aura.addColorStop(0.5, `${heroSecondaryColor}1c`);
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    offCtx.fillStyle = aura;
+    offCtx.fillRect(0, 160, GAME_WIDTH, 1020);
+    offCtx.restore();
+
+    // Ornate double golden border + corner diamonds
+    offCtx.strokeStyle = '#d4a353';
+    offCtx.lineWidth = 6;
+    offCtx.beginPath();
+    offCtx.roundRect(24, 24, GAME_WIDTH - 48, GAME_HEIGHT - 48, 34);
+    offCtx.stroke();
+
+    offCtx.strokeStyle = 'rgba(255, 229, 153, 0.58)';
+    offCtx.lineWidth = 2.5;
+    offCtx.beginPath();
+    offCtx.roundRect(40, 40, GAME_WIDTH - 80, GAME_HEIGHT - 80, 26);
+    offCtx.stroke();
+
+    const corners: Vec2[] = [
+      { x: 48, y: 48 },
+      { x: GAME_WIDTH - 48, y: 48 },
+      { x: 48, y: GAME_HEIGHT - 48 },
+      { x: GAME_WIDTH - 48, y: GAME_HEIGHT - 48 },
+    ];
+    for (const c of corners) {
+      offCtx.save();
+      offCtx.translate(c.x, c.y);
+      offCtx.rotate(Math.PI * 0.25);
+      offCtx.fillStyle = '#ffe55c';
+      offCtx.strokeStyle = '#4f2c08';
+      offCtx.lineWidth = 2;
+      offCtx.fillRect(-10, -10, 20, 20);
+      offCtx.strokeRect(-10, -10, 20, 20);
+      offCtx.restore();
+    }
+
+    // Logo near top preserving aspect ratio
+    if (this.assets.gameLogo.complete && this.assets.gameLogo.naturalWidth > 0) {
+      const maxLogoW = 540;
+      const maxLogoH = 186;
+      const ratio = this.assets.gameLogo.naturalWidth / this.assets.gameLogo.naturalHeight;
+      let lw = maxLogoW;
+      let lh = lw / ratio;
+      if (lh > maxLogoH) {
+        lh = maxLogoH;
+        lw = lh * ratio;
+      }
+      offCtx.drawImage(this.assets.gameLogo, (GAME_WIDTH - lw) * 0.5, 58 + (maxLogoH - lh) * 0.5, lw, lh);
+    } else {
+      drawText('ELEMENTAL GUARDIANS', 540, 165, '#ffe55c', 56, 'center');
+    }
+    offCtx.restore();
+
+    // 2. Header Pill
+    const unlockedCount = Storage.getUnlockedTitanCount();
+    const wReached = Math.min(WAVES.length, this.status === 'victory' ? WAVES.length : this.waveIndex + 1);
+    const pillX = 82;
+    const pillY = 262;
+    const pillW = GAME_WIDTH - 164;
+    const pillH = 82;
+    offCtx.save();
+    const pillGrad = offCtx.createLinearGradient(pillX, pillY, pillX, pillY + pillH);
+    pillGrad.addColorStop(0, 'rgba(38, 28, 18, 0.94)');
+    pillGrad.addColorStop(1, 'rgba(20, 14, 10, 0.94)');
+    offCtx.fillStyle = pillGrad;
+    offCtx.strokeStyle = isCodexShare ? heroColor : this.mode === 'hard' ? '#ff7745' : '#ffe55c';
+    offCtx.lineWidth = 4;
+    offCtx.beginPath();
+    offCtx.roundRect(pillX, pillY, pillW, pillH, 41);
+    offCtx.fill();
+    offCtx.stroke();
+    offCtx.restore();
+
+    if (isCodexShare) {
+      drawFittedText(
+        `✦ КОДЕКС ТИТАНОВ VII · ОТКРЫТО ${unlockedCount}/15`,
+        540,
+        pillY + 51,
+        pillW - 56,
+        '#ffe894',
+        29,
+        'center'
+      );
+    } else if (this.mode === 'hard') {
+      const res = this.lastRunResult ?? this.computeHardScoreAndRank(this.status === 'victory');
+      drawFittedText(
+        `🔥 HARD · РАНГ ${res.rank} · СЧЁТ ${res.score}  ·  ВОЛНА ${wReached}/${WAVES.length}`,
+        540,
+        pillY + 51,
+        pillW - 56,
+        this.getRankBadgeColor(res.rank),
+        27,
+        'center'
+      );
+    } else {
+      const stateLabel = this.status === 'victory' ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ';
+      drawFittedText(
+        `🌟 ХРОНИКИ ДОЛИНЫ · ${stateLabel}  ·  ВОЛНА ${wReached}/${WAVES.length}`,
+        540,
+        pillY + 51,
+        pillW - 56,
+        '#a6ffbe',
+        27,
+        'center'
+      );
+    }
+
+    // 3. Center Hero Showcase
+    const heroCx = 540;
+    const pedCy = 824;
+
+    // Procedural light rays (balanced additive save/restore)
+    offCtx.save();
+    offCtx.globalCompositeOperation = 'lighter';
+    offCtx.translate(heroCx, 650);
+    const rayCount = 12;
+    for (let i = 0; i < rayCount; i++) {
+      const ang = (Math.PI * 2 * i) / rayCount + 0.14;
+      offCtx.save();
+      offCtx.rotate(ang);
+      const rg = offCtx.createLinearGradient(0, 0, 0, -330);
+      rg.addColorStop(0, `${heroColor}44`);
+      rg.addColorStop(0.55, `${heroSecondaryColor}16`);
+      rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      offCtx.fillStyle = rg;
+      offCtx.beginPath();
+      offCtx.moveTo(-18, 0);
+      offCtx.lineTo(-56, -330);
+      offCtx.lineTo(56, -330);
+      offCtx.lineTo(18, 0);
+      offCtx.closePath();
+      offCtx.fill();
+      offCtx.restore();
+    }
+    const coreGlow = offCtx.createRadialGradient(0, 0, 20, 0, 0, 240);
+    coreGlow.addColorStop(0, 'rgba(255, 250, 224, 0.42)');
+    coreGlow.addColorStop(0.5, `${heroColor}33`);
+    coreGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    offCtx.fillStyle = coreGlow;
+    offCtx.beginPath();
+    offCtx.arc(0, 0, 240, 0, Math.PI * 2);
+    offCtx.fill();
+    offCtx.restore();
+
+    // Ornate circular sanctuary pedestal
+    offCtx.save();
+    const pedShadow = offCtx.createRadialGradient(heroCx, pedCy + 20, 20, heroCx, pedCy + 20, 240);
+    pedShadow.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
+    pedShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    offCtx.fillStyle = pedShadow;
+    offCtx.beginPath();
+    offCtx.ellipse(heroCx, pedCy + 20, 240, 74, 0, 0, Math.PI * 2);
+    offCtx.fill();
+
+    // Outer gilded rim
+    const pedGrad = offCtx.createLinearGradient(heroCx, pedCy - 52, heroCx, pedCy + 52);
+    pedGrad.addColorStop(0, '#463829');
+    pedGrad.addColorStop(0.5, '#221a14');
+    pedGrad.addColorStop(1, '#120d0a');
+    offCtx.fillStyle = pedGrad;
+    offCtx.strokeStyle = '#e5bd6a';
+    offCtx.lineWidth = 5;
+    offCtx.beginPath();
+    offCtx.ellipse(heroCx, pedCy, 212, 54, 0, 0, Math.PI * 2);
+    offCtx.fill();
+    offCtx.stroke();
+
+    // Inner elemental rune ring
+    offCtx.strokeStyle = heroColor;
+    offCtx.lineWidth = 3;
+    offCtx.setLineDash([16, 10]);
+    offCtx.beginPath();
+    offCtx.ellipse(heroCx, pedCy - 4, 178, 40, 0, 0, Math.PI * 2);
+    offCtx.stroke();
+    offCtx.setLineDash([]);
+    offCtx.restore();
+
+    // Winged Astrolabe (Rank 7) behind sprite
+    if (heroRank === 7) {
+      this.drawWingedAstrolabe(heroCx, 636, heroColor, heroSecondaryColor, offCtx, 1.85);
+    }
+
+    // Crisp hero sprite portrait
+    if (heroSprite) {
+      const spriteCellH = heroRank === 7 ? 426 : heroRank === 6 ? 390 : heroRank >= 3 ? 360 : 310;
+      offCtx.save();
+      offCtx.shadowColor = heroColor;
+      offCtx.shadowBlur = 22;
+      drawFrameSprite(heroSprite, heroCx, pedCy + 6, spriteCellH);
+      offCtx.restore();
+    }
+
+    // Golden Crown (Rank 6) above hero head
+    if (heroRank === 6) {
+      this.drawGoldenCrown(heroCx, 468, heroColor, offCtx, 1.55);
+    }
+
+    // Hero Name, Rank/Elements Badge Row & Subtitle
+    const namePrefix = featuredTitan?.isPrimordialAbsolute ? '✦ ' : '';
+    drawFittedText(`${namePrefix}${heroName}`, heroCx, 916, 940, '#ffe894', 44, 'center');
+
+    // Measure & center rank + element badges row
+    offCtx.save();
+    const rankChipText = heroRank === 7 ? '✦ ТИТАН VII · 64×' : `РАНГ ${RANK_ROMAN[heroRank]}`;
+    offCtx.font = '900 20px Nunito, system-ui, sans-serif';
+    const rankChipW = offCtx.measureText(rankChipText).width + 34;
+    let totalBadgesW = rankChipW;
+    const elWidths: number[] = [];
+    for (const el of heroElements) {
+      const tw = offCtx.measureText(ELEMENT_NAMES_RU[el]).width;
+      const bw = 26 + tw + 30;
+      elWidths.push(bw);
+      totalBadgesW += 12 + bw;
+    }
+    let bx = heroCx - totalBadgesW * 0.5;
+    const by = 934;
+    offCtx.fillStyle = heroRank === 7 ? 'rgba(66, 46, 12, 0.94)' : 'rgba(26, 20, 14, 0.92)';
+    offCtx.strokeStyle = heroRank === 7 ? '#ffe55c' : heroColor;
+    offCtx.lineWidth = 2.5;
+    offCtx.beginPath();
+    offCtx.roundRect(bx, by, rankChipW, 38, 19);
+    offCtx.fill();
+    offCtx.stroke();
+    drawText(rankChipText, bx + rankChipW * 0.5, by + 26, heroRank === 7 ? '#ffe875' : '#fff4d4', 20, 'center');
+    bx += rankChipW + 12;
+    for (let i = 0; i < heroElements.length; i++) {
+      const usedW = drawOffElementBadge(heroElements[i], bx, by);
+      bx += usedW + 12;
+    }
+    offCtx.restore();
+
+    if (heroSubtitle) {
+      drawWrapped(heroSubtitle, heroCx, 1008, 880, 28, '#f0dec0', 22, 2, 'center');
+    }
+
+    // 4. Stats & Top-3 MVP Panel
+    const panelX = 76;
+    const panelY = 1068;
+    const panelW = GAME_WIDTH - 152;
+    const panelH = 446;
+
+    offCtx.save();
+    offCtx.fillStyle = 'rgba(18, 13, 12, 0.90)';
+    offCtx.strokeStyle = isCodexShare ? heroColor : '#d4a353';
+    offCtx.lineWidth = 4;
+    offCtx.beginPath();
+    offCtx.roundRect(panelX, panelY, panelW, panelH, 24);
+    offCtx.fill();
+    offCtx.stroke();
+    offCtx.restore();
+
+    if (isCodexShare && codexSpec) {
+      drawText('✦ БОЕВАЯ МОЩЬ · 64× ТИТАН VII', 540, panelY + 48, '#ffe599', 26, 'center');
+
+      const tileGap = 20;
+      const tileW = (panelW - 60 - tileGap * 2) / 3;
+      const tileH = 114;
+      const tileY = panelY + 72;
+      const dpsVal = getEffectiveDps(codexSpec, 1, 1);
+      const dmgLabel =
+        codexSpec.shotsPerAttack && codexSpec.shotsPerAttack > 1
+          ? `${codexSpec.damage}×${codexSpec.shotsPerAttack}`
+          : `${codexSpec.damage}`;
+
+      const statsCards = [
+        { title: 'УРОН (DMG)', value: dmgLabel, sub: `DPS ${dpsVal}`, color: '#ffad75' },
+        { title: 'КД (CD)', value: `${codexSpec.cooldown}с`, sub: codexSpec.isPrimordialAbsolute ? `Ульта: ${codexSpec.ultEveryNShots}-й` : 'Гибрид VII', color: '#7be8ff' },
+        { title: 'ДАЛЬНОСТЬ', value: `${codexSpec.range}`, sub: codexSpec.aoeRadius ? `AoE ${codexSpec.aoeRadius}px` : 'Прицельный', color: '#8effb2' },
+      ];
+      statsCards.forEach((sc, idx) => {
+        const tx = panelX + 30 + idx * (tileW + tileGap);
+        offCtx.save();
+        offCtx.fillStyle = 'rgba(34, 24, 18, 0.94)';
+        offCtx.strokeStyle = sc.color;
+        offCtx.lineWidth = 2.5;
+        offCtx.beginPath();
+        offCtx.roundRect(tx, tileY, tileW, tileH, 16);
+        offCtx.fill();
+        offCtx.stroke();
+        offCtx.restore();
+        drawText(sc.title, tx + tileW * 0.5, tileY + 32, '#d8c5a3', 18, 'center');
+        drawFittedText(sc.value, tx + tileW * 0.5, tileY + 74, tileW - 24, sc.color, 36, 'center');
+        drawFittedText(sc.sub, tx + tileW * 0.5, tileY + 101, tileW - 24, '#f2e4cc', 17, 'center');
+      });
+
+      const mechBoxX = panelX + 30;
+      const mechBoxY = panelY + 206;
+      const mechBoxW = panelW - 60;
+      const mechBoxH = 212;
+      offCtx.save();
+      offCtx.fillStyle = 'rgba(28, 20, 16, 0.9)';
+      offCtx.strokeStyle = 'rgba(255, 229, 153, 0.45)';
+      offCtx.lineWidth = 2;
+      offCtx.beginPath();
+      offCtx.roundRect(mechBoxX, mechBoxY, mechBoxW, mechBoxH, 16);
+      offCtx.fill();
+      offCtx.stroke();
+      offCtx.restore();
+
+      const mechHeader = codexSpec.isPrimordialAbsolute && codexSpec.ultNameRu
+        ? `Домен и Ульта «${codexSpec.ultNameRu}»`
+        : 'Домен и Уникальная Механика';
+      drawText(mechHeader, mechBoxX + 24, mechBoxY + 36, '#ffe599', 22, 'left');
+      drawWrapped(codexSpec.descriptionRu, mechBoxX + 24, mechBoxY + 72, mechBoxW - 48, 32, '#f5e8d2', 22, 4, 'left');
+    } else {
+      drawText('🏆 ТОП-3 MVP ПО УРОНУ', 540, panelY + 48, '#ffe599', 28, 'center');
+
+      const totalDmg = this.guardians.reduce((acc, g) => acc + (g.totalDamageDealt ?? 0), 0);
+      const ranked = [...this.guardians]
+        .sort((a, b) => {
+          const diff = (b.totalDamageDealt ?? 0) - (a.totalDamageDealt ?? 0);
+          if (diff !== 0) return diff;
+          return b.rank - a.rank;
+        })
+        .slice(0, 3);
+
+      if (ranked.length === 0) {
+        drawText('На поле не осталось стражей', 540, panelY + 240, '#c8b69b', 28, 'center');
+      } else {
+        const medals = ['🥇', '🥈', '🥉'];
+        const topDmg = Math.max(1, ranked[0].totalDamageDealt ?? 1);
+        const rowH = 104;
+        ranked.forEach((g, idx) => {
+          const ry = panelY + 76 + idx * (rowH + 18);
+          const spec = this.getGuardianDisplaySpec(g);
+          const tSpec = this.getGuardianTitanSpec(g);
+          const dmg = g.totalDamageDealt ?? 0;
+          const pct = totalDmg > 0 ? Math.round((dmg / totalDmg) * 100) : 0;
+          const ratio = Math.max(0.05, Math.min(1, dmg / topDmg));
+
+          offCtx.save();
+          offCtx.fillStyle = 'rgba(34, 24, 18, 0.94)';
+          offCtx.strokeStyle = spec.color;
+          offCtx.lineWidth = 3;
+          offCtx.beginPath();
+          offCtx.roundRect(panelX + 26, ry, panelW - 52, rowH, 16);
+          offCtx.fill();
+          offCtx.stroke();
+
+          // Element badge circle
+          const icon = this.assets.elementIcons[g.element];
+          const badgeCx = panelX + 94;
+          const badgeCy = ry + 38;
+          offCtx.fillStyle = 'rgba(14, 10, 8, 0.92)';
+          offCtx.strokeStyle = ELEMENT_COLORS[g.element];
+          offCtx.lineWidth = 2.5;
+          offCtx.beginPath();
+          offCtx.arc(badgeCx, badgeCy, 22, 0, Math.PI * 2);
+          offCtx.fill();
+          offCtx.stroke();
+          if (icon) {
+            offCtx.drawImage(icon.canvas, badgeCx - 16, badgeCy - 16, 32, 32);
+          }
+          offCtx.restore();
+
+          drawText(medals[idx], panelX + 54, ry + 48, '#ffe55c', 28, 'center');
+          const label = tSpec
+            ? `✦ ${tSpec.shortNameRu} VII`
+            : `${spec.nameRu} ${RANK_ROMAN[g.rank]}`;
+          drawFittedText(label, panelX + 128, ry + 46, panelW - 420, '#fff4d4', 27, 'left');
+          drawText(`${this.formatDamage(dmg)} (${pct}%)`, panelX + panelW - 48, ry + 46, '#ffe55c', 26, 'right');
+
+          const barX = panelX + 48;
+          const barY = ry + 70;
+          const barW = panelW - 96;
+          offCtx.save();
+          offCtx.fillStyle = 'rgba(0, 0, 0, 0.56)';
+          offCtx.beginPath();
+          offCtx.roundRect(barX, barY, barW, 18, 9);
+          offCtx.fill();
+          const bGrad = offCtx.createLinearGradient(barX, barY, barX + barW * ratio, barY);
+          bGrad.addColorStop(0, spec.color);
+          bGrad.addColorStop(1, tSpec ? tSpec.secondaryColor : '#ffe599');
+          offCtx.fillStyle = bGrad;
+          offCtx.beginPath();
+          offCtx.roundRect(barX, barY, Math.max(18, barW * ratio), 18, 9);
+          offCtx.fill();
+          offCtx.restore();
+        });
+      }
+    }
+
+    // 5. Summary Badges Row
+    const maxCombo = Math.max(this.maxRunReactionCombo, Storage.bestReactionCombo);
+    const hasMutators = this.mode === 'hard' && this.activeMutators.size > 0;
+    const sumGap = 20;
+    const sumW = (panelW - sumGap * 2) / 3;
+    const sumH = 92;
+    const sumY = hasMutators ? 1538 : 1564;
+
+    const comboHighlight = maxCombo >= 2;
+    const summaryBadges = [
+      {
+        title: 'РЕАКЦИИ',
+        value: `⚡ COMBO ×${maxCombo}`,
+        border: comboHighlight ? '#6be8ff' : '#7f725c',
+        valColor: comboHighlight ? '#8cf0ff' : '#f2e4cc',
+        glow: comboHighlight,
+      },
+      {
+        title: 'КОДЕКС VII',
+        value: `📖 ТИТАНЫ: ${unlockedCount}/15`,
+        border: '#ffe55c',
+        valColor: '#ffe894',
+        glow: false,
+      },
+      {
+        title: 'ПРОЦЕНТЫ',
+        value: `+${this.totalInterestEarned}🪙`,
+        border: '#73ff9d',
+        valColor: '#9effb3',
+        glow: false,
+      },
+    ];
+
+    summaryBadges.forEach((sb, idx) => {
+      const sx = panelX + idx * (sumW + sumGap);
+      offCtx.save();
+      offCtx.fillStyle = 'rgba(22, 16, 12, 0.92)';
+      offCtx.strokeStyle = sb.border;
+      offCtx.lineWidth = sb.glow ? 4 : 3;
+      if (sb.glow) {
+        offCtx.shadowColor = '#6be8ff';
+        offCtx.shadowBlur = 14;
+      }
+      offCtx.beginPath();
+      offCtx.roundRect(sx, sumY, sumW, sumH, 18);
+      offCtx.fill();
+      offCtx.stroke();
+      offCtx.restore();
+
+      drawText(sb.title, sx + sumW * 0.5, sumY + 30, '#d8c5a3', 16, 'center');
+      drawFittedText(sb.value, sx + sumW * 0.5, sumY + 70, sumW - 22, sb.valColor, 26, 'center');
+    });
+
+    // Active Hard Mode mutator stamps
+    if (hasMutators) {
+      const mutLabels: Record<MutatorId, string> = {
+        fragile_gate: '💀 Хрупкие врата ×1.25',
+        mana_inflation: '📈 Инфляция маны ×1.20',
+        twin_eclipse: '🌑 Двойное затмение ×1.30',
+      };
+      const stamps = (['fragile_gate', 'mana_inflation', 'twin_eclipse'] as MutatorId[])
+        .filter((id) => this.activeMutators.has(id))
+        .map((id) => mutLabels[id]);
+      const stampH = 44;
+      const stampY = sumY + sumH + 16;
+      const stampGap = 14;
+      offCtx.save();
+      offCtx.font = '900 18px Nunito, system-ui, sans-serif';
+      const widths = stamps.map((s) => offCtx.measureText(s).width + 32);
+      const totalW = widths.reduce((a, b) => a + b, 0) + stampGap * (stamps.length - 1);
+      let mx = 540 - totalW * 0.5;
+      stamps.forEach((s, idx) => {
+        const sw = widths[idx];
+        offCtx.fillStyle = 'rgba(72, 20, 18, 0.94)';
+        offCtx.strokeStyle = '#ff7745';
+        offCtx.lineWidth = 2.5;
+        offCtx.beginPath();
+        offCtx.roundRect(mx, stampY, sw, stampH, 22);
+        offCtx.fill();
+        offCtx.stroke();
+        drawText(s, mx + sw * 0.5, stampY + 29, '#ffd2b8', 18, 'center');
+        mx += sw + stampGap;
+      });
+      offCtx.restore();
+    }
+
+    // 6. Footer CTA
+    drawText('Сыграй бесплатно в браузере:', 540, 1766, '#f4e6ce', 27, 'center');
+    offCtx.save();
+    offCtx.shadowColor = 'rgba(255, 229, 92, 0.55)';
+    offCtx.shadowBlur = 16;
+    drawFittedText('onlineboard.fun/elemental-merge-td/', 540, 1826, 940, '#ffe55c', 40, 'center');
+    offCtx.restore();
+
+    try {
+      return await new Promise<Blob | null>((resolve) => {
+        offCanvas.toBlob((b) => resolve(b), 'image/png');
+      });
+    } catch {
+      return null;
+    }
   }
 
   private drawModalBox(x: number, y: number, w: number, h: number, title: string): void {
@@ -7743,7 +10638,7 @@ export class Game {
 
   private drawButton(r: Rect, label: string): void {
     this.ctx.drawImage(this.assets.btnBlueAction.canvas, r.x, r.y, r.w, r.h);
-    this.drawOutlinedText(label, r.x + r.w * 0.5, r.y + r.h * 0.62, '#ffffff', 30, 'center');
+    this.drawFittedOutlinedText(label, r.x + r.w * 0.5, r.y + r.h * 0.62, r.w - 30, '#ffffff', 30, 'center');
   }
 
   private drawOutlinedText(text: string, x: number, y: number, color: string, size: number, align: CanvasTextAlign): void {
