@@ -404,8 +404,12 @@ export class Game {
   private modalSfxBtnRect: Rect = { x: 340, y: 1372, w: 400, h: 84 };
   private pauseChangeModeBtnRect: Rect = { x: 340, y: 1472, w: 400, h: 86 };
 
-  private endReplayBtnRect: Rect = { x: 340, y: 1270, w: 400, h: 88 };
-  private endModeBtnRect: Rect = { x: 340, y: 1378, w: 400, h: 88 };
+  private endShareBtnRect: Rect = { x: 196, y: 1268, w: 688, h: 92 };
+  private endReplayBtnRect: Rect = { x: 196, y: 1380, w: 334, h: 86 };
+  private endModeBtnRect: Rect = { x: 550, y: 1380, w: 334, h: 86 };
+  private isGeneratingShareCard = false;
+  private shareToastText = '';
+  private shareToastTimer = 0;
 
   private modeCasualCardRect: Rect = { x: 104, y: 278, w: 872, h: 256 };
   private modeHardCardRect: Rect = { x: 104, y: 558, w: 872, h: 318 };
@@ -420,6 +424,7 @@ export class Game {
   private bookCloseBtnRect: Rect = { x: 944, y: 104, w: 78, h: 78 };
   private bookTabTitansRect: Rect = { x: 64, y: 208, w: 462, h: 58 };
   private bookTabSoloRect: Rect = { x: 554, y: 208, w: 462, h: 58 };
+  private bookShareTitanBtnRect: Rect = { x: 356, y: 1710, w: 360, h: 72 };
   private bookMatrixRects: { id: TitanId; row: number; col: number; rect: Rect }[] = [];
   private bookElementTabRects: { el: ElementType; rect: Rect }[] = [];
 
@@ -1300,6 +1305,10 @@ export class Game {
   private update(rawDt: number): void {
     this.totalTime += rawDt;
     this.updateAmbientParticles(rawDt);
+    if (this.shareToastTimer > 0) {
+      this.shareToastTimer = Math.max(0, this.shareToastTimer - rawDt);
+      if (this.shareToastTimer === 0) this.shareToastText = '';
+    }
 
     if (this.status === 'victory') {
       this.victoryAnimTimer += rawDt;
@@ -4805,6 +4814,13 @@ export class Game {
           return;
         }
         if (this.dragonBookTab === 'titans') {
+          if (
+            Storage.isTitanUnlocked(this.dragonBookSelectedId) &&
+            this.hitRect(p, this.bookShareTitanBtnRect)
+          ) {
+            void this.handleShareClick(this.dragonBookSelectedId);
+            return;
+          }
           for (const item of this.bookMatrixRects) {
             if (this.hitRect(p, item.rect)) {
               this.dragonBookSelectedId = item.id;
@@ -4910,7 +4926,9 @@ export class Game {
       }
 
       if (this.status === 'victory' || this.status === 'defeat') {
-        if (this.hitRect(p, this.endReplayBtnRect)) {
+        if (this.hitRect(p, this.endShareBtnRect)) {
+          void this.handleShareClick();
+        } else if (this.hitRect(p, this.endReplayBtnRect)) {
           audioEngine.playSfx('sfx_tile_swap', { x: p.x });
           this.resetGame(false);
         } else if (this.hitRect(p, this.endModeBtnRect)) {
@@ -5366,6 +5384,10 @@ export class Game {
     else if (this.status === 'paused') this.renderPauseModal();
     else if (this.status === 'victory') this.renderVictoryModal();
     else if (this.status === 'defeat') this.renderDefeatModal();
+
+    if (this.shareToastTimer > 0 && this.shareToastText) {
+      this.renderShareToast();
+    }
   }
 
   private renderTitanAwakenedBanner(): void {
@@ -6466,10 +6488,17 @@ export class Game {
     ctx.restore();
   }
 
-  private drawGoldenCrown(x: number, y: number, gemColor: string): void {
-    const ctx = this.ctx;
+  private drawGoldenCrown(
+    x: number,
+    y: number,
+    gemColor: string,
+    targetCtx: CanvasRenderingContext2D = this.ctx,
+    scale = 1
+  ): void {
+    const ctx = targetCtx;
     ctx.save();
     ctx.translate(x, y);
+    if (scale !== 1) ctx.scale(scale, scale);
     ctx.shadowColor = '#ffe55c';
     ctx.shadowBlur = 14;
 
@@ -6521,11 +6550,14 @@ export class Game {
     x: number,
     y: number,
     primaryColor: string,
-    secondaryColor: string
+    secondaryColor: string,
+    targetCtx: CanvasRenderingContext2D = this.ctx,
+    scale = 1
   ): void {
-    const ctx = this.ctx;
+    const ctx = targetCtx;
     ctx.save();
     ctx.translate(x, y);
+    if (scale !== 1) ctx.scale(scale, scale);
     const pulse = 1 + Math.sin(this.totalTime * 3.4) * 0.05;
 
     // Additive luminous plasma core & wing glow behind dragon
@@ -8917,11 +8949,20 @@ export class Game {
         this.drawFittedOutlinedText(
           `Кратко: ${sel.shortAbilityRu}`,
           dx,
-          fy + 520,
+          fy + 508,
           detailW,
           '#b8f2ff',
           18,
           'left'
+        );
+      }
+
+      if (selUnlocked) {
+        this.drawShareButton(
+          this.bookShareTitanBtnRect,
+          this.isGeneratingShareCard ? '⏳ СОЗДАЁМ...' : '📤 ПОДЕЛИТЬСЯ',
+          this.isGeneratingShareCard,
+          24
         );
       }
     } else {
@@ -9596,6 +9637,12 @@ export class Game {
     }
 
     this.renderEndMvpPanel(160, 948, 760, 294);
+    this.drawShareButton(
+      this.endShareBtnRect,
+      this.isGeneratingShareCard ? '⏳ СОЗДАЁМ КАРТОЧКУ...' : '📤 ПОДЕЛИТЬСЯ',
+      this.isGeneratingShareCard,
+      30
+    );
     this.drawButton(this.endReplayBtnRect, 'Играть снова');
     this.drawButton(this.endModeBtnRect, 'Сменить режим');
     ctx.restore();
@@ -9606,7 +9653,7 @@ export class Game {
     ctx.save();
     ctx.fillStyle = 'rgba(10, 12, 20, 0.78)';
     ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-    this.drawModalBox(160, 500, 760, 1000, 'ПОРАЖЕНИЕ');
+    this.drawModalBox(160, 500, 760, 1018, 'ПОРАЖЕНИЕ');
 
     const modeTitle =
       this.mode === 'hard' ? '🔥 ИСПЫТАНИЕ АРХИМАГА (HARD)' : '🌟 ХРОНИКИ ДОЛИНЫ (CASUAL)';
@@ -9670,9 +9717,911 @@ export class Game {
     }
 
     this.renderEndMvpPanel(196, 948, 688, 294);
+    this.drawShareButton(
+      this.endShareBtnRect,
+      this.isGeneratingShareCard ? '⏳ СОЗДАЁМ КАРТОЧКУ...' : '📤 ПОДЕЛИТЬСЯ',
+      this.isGeneratingShareCard,
+      30
+    );
     this.drawButton(this.endReplayBtnRect, 'Играть снова');
     this.drawButton(this.endModeBtnRect, 'Сменить режим');
     ctx.restore();
+  }
+
+  private drawShareButton(r: Rect, label: string, busy: boolean, fontSize = 28): void {
+    const ctx = this.ctx;
+    ctx.save();
+    const radius = Math.min(24, r.h * 0.3);
+    const pulse = busy ? 0 : 0.5 + 0.5 * Math.sin(this.totalTime * 4.2);
+
+    ctx.shadowColor = busy ? 'rgba(0, 0, 0, 0.35)' : `rgba(255, 224, 102, ${(0.3 + pulse * 0.28).toFixed(2)})`;
+    ctx.shadowBlur = busy ? 8 : 16 + pulse * 6;
+    ctx.shadowOffsetY = 4;
+
+    const bg = ctx.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
+    if (busy) {
+      bg.addColorStop(0, '#3e544b');
+      bg.addColorStop(1, '#24332d');
+    } else {
+      bg.addColorStop(0, '#28a06c');
+      bg.addColorStop(0.52, '#18754d');
+      bg.addColorStop(1, '#0e4d32');
+    }
+
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = busy ? '#9db0a6' : '#ffe55c';
+    ctx.lineWidth = busy ? 3 : 4.5;
+    ctx.beginPath();
+    ctx.roundRect(r.x, r.y, r.w, r.h, radius);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle top sheen highlight
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    const sheen = ctx.createLinearGradient(r.x, r.y + 4, r.x, r.y + r.h * 0.45);
+    sheen.addColorStop(0, 'rgba(255, 250, 214, 0.28)');
+    sheen.addColorStop(1, 'rgba(255, 250, 214, 0)');
+    ctx.fillStyle = sheen;
+    ctx.beginPath();
+    ctx.roundRect(r.x + 6, r.y + 4, r.w - 12, r.h * 0.4, Math.max(8, radius - 4));
+    ctx.fill();
+    ctx.restore();
+
+    this.drawFittedOutlinedText(
+      label,
+      r.x + r.w * 0.5,
+      r.y + r.h * 0.62,
+      r.w - 32,
+      busy ? '#e2ebe6' : '#fff8d4',
+      fontSize,
+      'center'
+    );
+  }
+
+  private showShareToast(text: string, duration = 2.6): void {
+    this.shareToastText = text;
+    this.shareToastTimer = duration;
+  }
+
+  private renderShareToast(): void {
+    const ctx = this.ctx;
+    const alpha = Math.max(0, Math.min(1, this.shareToastTimer / 0.55));
+    const pw = 620;
+    const ph = 68;
+    const px = (GAME_WIDTH - pw) * 0.5;
+    const py = 114;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const g = ctx.createLinearGradient(px, py, px, py + ph);
+    g.addColorStop(0, 'rgba(24, 58, 42, 0.97)');
+    g.addColorStop(1, 'rgba(12, 26, 20, 0.97)');
+    ctx.fillStyle = g;
+    ctx.strokeStyle = '#ffe55c';
+    ctx.lineWidth = 4;
+    ctx.shadowColor = 'rgba(255, 229, 92, 0.55)';
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, 24);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    this.drawFittedOutlinedText(
+      this.shareToastText,
+      GAME_WIDTH * 0.5,
+      py + 44,
+      pw - 40,
+      '#fff4cc',
+      26,
+      'center'
+    );
+    ctx.restore();
+  }
+
+  private pickShareFeaturedGuardian(): Guardian | null {
+    if (this.guardians.length === 0) return null;
+    const rank7s = this.guardians.filter((g) => g.rank === 7);
+    const pool = rank7s.length > 0 ? rank7s : this.guardians;
+    const sorted = [...pool].sort((a, b) => {
+      const diff = (b.totalDamageDealt ?? 0) - (a.totalDamageDealt ?? 0);
+      if (diff !== 0) return diff;
+      return b.rank - a.rank;
+    });
+    return sorted[0] ?? null;
+  }
+
+  private async handleShareClick(codexTitanId?: TitanId): Promise<void> {
+    if (this.isGeneratingShareCard) return;
+    this.isGeneratingShareCard = true;
+    audioEngine.playUiPopSynth(1.15);
+
+    try {
+      const unlockedCount = Storage.getUnlockedTitanCount();
+      const waveReached = Math.min(WAVES.length, this.status === 'victory' ? WAVES.length : this.waveIndex + 1);
+      const url = 'https://onlineboard.fun/elemental-merge-td/';
+
+      let shareText: string;
+      if (codexTitanId) {
+        const spec = getTitanSpec(codexTitanId);
+        shareText = `✦ Elemental Guardians: пробудил Титана VII «${spec.nameRu}» (64×)! Титанов VII: ${unlockedCount}/15. Играй бесплатно: ${url}`;
+      } else if (this.mode === 'hard') {
+        const res = this.lastRunResult ?? this.computeHardScoreAndRank(this.status === 'victory');
+        const hero = this.pickShareFeaturedGuardian();
+        const heroName = hero ? this.getGuardianDisplaySpec(hero).nameRu : 'Стражи';
+        const outcome = this.status === 'victory' ? 'Победа' : `Волна ${waveReached}/${WAVES.length}`;
+        shareText = `🔥 Elemental Guardians (HARD) — ${outcome}, Ранг ${res.rank}, счёт ${res.score}! MVP: ${heroName}. Титанов VII: ${unlockedCount}/15. ${url}`;
+      } else {
+        const hero = this.pickShareFeaturedGuardian();
+        const heroName = hero ? this.getGuardianDisplaySpec(hero).nameRu : 'Стражи';
+        const outcome = this.status === 'victory' ? 'Победа 18/18!' : `Волна ${waveReached}/${WAVES.length}`;
+        shareText = `🌟 Elemental Guardians (Casual) — ${outcome} MVP: ${heroName}. Титанов VII: ${unlockedCount}/15. Играй бесплатно: ${url}`;
+      }
+
+      const blob = await this.generateShareCardBlob(codexTitanId);
+      if (!blob) {
+        this.showShareToast('Не удалось создать карточку', 2.6);
+        return;
+      }
+
+      const file = new File([blob], 'elemental-guardians-run.png', { type: 'image/png' });
+      const canNativeShare =
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [file] });
+
+      if (canNativeShare) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: 'Elemental Guardians',
+            text: shareText,
+          });
+          this.showShareToast('✨ Карточка отправлена!', 2.2);
+          return;
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            return;
+          }
+          // Fall through to PNG download fallback
+        }
+      }
+
+      const objUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objUrl;
+      link.download = 'elemental-guardians-card.png';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(shareText).catch(() => {});
+      }
+      this.showShareToast('📸 Карточка сохранена!', 2.6);
+    } finally {
+      this.isGeneratingShareCard = false;
+    }
+  }
+
+  public async generateShareCardBlob(codexTitanId?: TitanId): Promise<Blob | null> {
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      try {
+        await Promise.race([
+          document.fonts.ready,
+          new Promise<void>((resolve) => window.setTimeout(resolve, 300)),
+        ]);
+      } catch {
+        // Proceed with fallback fonts
+      }
+    }
+
+    const offCanvas = document.createElement('canvas');
+    offCanvas.width = GAME_WIDTH;
+    offCanvas.height = GAME_HEIGHT;
+    const offCtx = offCanvas.getContext('2d');
+    if (!offCtx) return null;
+
+    const drawText = (
+      text: string,
+      x: number,
+      y: number,
+      color: string,
+      size: number,
+      align: CanvasTextAlign = 'center'
+    ): void => {
+      offCtx.save();
+      offCtx.font = `900 ${size}px Nunito, system-ui, sans-serif`;
+      offCtx.textAlign = align;
+      offCtx.lineJoin = 'round';
+      offCtx.strokeStyle = '#140c08';
+      offCtx.lineWidth = Math.max(4, size * 0.18);
+      offCtx.strokeText(text, x, y);
+      offCtx.fillStyle = color;
+      offCtx.fillText(text, x, y);
+      offCtx.restore();
+    };
+
+    const drawFittedText = (
+      text: string,
+      x: number,
+      y: number,
+      maxW: number,
+      color: string,
+      baseSize: number,
+      align: CanvasTextAlign = 'center'
+    ): void => {
+      let size = baseSize;
+      offCtx.save();
+      while (size > 12) {
+        offCtx.font = `900 ${size}px Nunito, system-ui, sans-serif`;
+        if (offCtx.measureText(text).width <= maxW) break;
+        size -= 1;
+      }
+      offCtx.restore();
+      drawText(text, x, y, color, size, align);
+    };
+
+    const drawWrapped = (
+      text: string,
+      x: number,
+      y: number,
+      maxW: number,
+      lineH: number,
+      color: string,
+      size: number,
+      maxLines: number,
+      align: CanvasTextAlign = 'left'
+    ): number => {
+      offCtx.save();
+      offCtx.font = `800 ${size}px Nunito, system-ui, sans-serif`;
+      const words = text.split(' ');
+      const lines: string[] = [];
+      let line = '';
+      for (const word of words) {
+        const test = line ? `${line} ${word}` : word;
+        if (offCtx.measureText(test).width > maxW && line) {
+          lines.push(line);
+          line = word;
+        } else {
+          line = test;
+        }
+      }
+      if (line) {
+        lines.push(line);
+      }
+      if (lines.length > maxLines) {
+        lines.length = maxLines;
+        let last = lines[maxLines - 1];
+        while (last.length > 1 && offCtx.measureText(`${last}…`).width > maxW) {
+          last = last.slice(0, -1).trimEnd();
+        }
+        lines[maxLines - 1] = `${last}…`;
+      }
+      offCtx.restore();
+      lines.forEach((l, i) => {
+        drawText(l, x, y + i * lineH, color, size, align);
+      });
+      return y + lines.length * lineH;
+    };
+
+    const drawFrameSprite = (spr: SpriteAsset, cx: number, cy: number, targetCellH: number): void => {
+      const refCellH = spr.sourceHeight ?? 584;
+      const unitScale = targetCellH / refCellH;
+      const drawW = spr.width * unitScale;
+      const drawH = spr.height * unitScale;
+      const ax = spr.anchorX ?? 0.5;
+      const ay = spr.anchorY ?? 0.9;
+      offCtx.save();
+      offCtx.drawImage(spr.canvas, cx - drawW * ax, cy - drawH * ay, drawW, drawH);
+      offCtx.restore();
+    };
+
+    const drawOffElementBadge = (el: ElementType, x: number, y: number): number => {
+      const label = ELEMENT_NAMES_RU[el];
+      const fontSize = 20;
+      offCtx.save();
+      offCtx.font = `900 ${fontSize}px Nunito, system-ui, sans-serif`;
+      const tw = offCtx.measureText(label).width;
+      const iconSize = 26;
+      const bw = iconSize + tw + 30;
+      const bh = 38;
+      offCtx.fillStyle = 'rgba(18, 13, 10, 0.92)';
+      offCtx.strokeStyle = ELEMENT_COLORS[el];
+      offCtx.lineWidth = 2.5;
+      offCtx.beginPath();
+      offCtx.roundRect(x, y, bw, bh, bh * 0.5);
+      offCtx.fill();
+      offCtx.stroke();
+      const icon = this.assets.elementIcons[el];
+      if (icon) {
+        offCtx.drawImage(
+          icon.canvas,
+          x + 10,
+          y + (bh - iconSize) * 0.5,
+          iconSize,
+          iconSize
+        );
+      }
+      drawText(label, x + iconSize + 16, y + bh * 0.7, ELEMENT_COLORS[el], fontSize, 'left');
+      offCtx.restore();
+      return bw;
+    };
+
+    // Resolve featured hero
+    const isCodexShare = codexTitanId !== undefined;
+    const codexSpec = codexTitanId ? getTitanSpec(codexTitanId) : null;
+    const featuredGuardian = !codexSpec ? this.pickShareFeaturedGuardian() : null;
+    const featuredTitan =
+      codexSpec ?? (featuredGuardian ? this.getGuardianTitanSpec(featuredGuardian) : null);
+    const featuredSolo =
+      !featuredTitan && featuredGuardian
+        ? this.getGuardianDisplaySpec(featuredGuardian)
+        : !featuredTitan
+          ? getSoloSpec('fire', 1)
+          : null;
+
+    const heroRank: DragonRank = featuredTitan ? 7 : featuredGuardian ? featuredGuardian.rank : 1;
+    const heroElements: ElementType[] = featuredTitan
+      ? featuredTitan.elements
+      : featuredGuardian
+        ? this.getGuardianElements(featuredGuardian)
+        : ['fire'];
+    const heroColor = featuredTitan
+      ? featuredTitan.color
+      : featuredSolo?.color ?? ELEMENT_COLORS[heroElements[0]];
+    const heroSecondaryColor = featuredTitan
+      ? featuredTitan.secondaryColor
+      : '#ffe599';
+    const heroName = featuredTitan
+      ? featuredTitan.nameRu
+      : featuredSolo?.nameRu ?? 'Огненный Страж';
+
+    let heroSubtitle = '';
+    if (featuredTitan) {
+      heroSubtitle = featuredTitan.isPrimordialAbsolute
+        ? featuredTitan.domainDescRu ?? featuredTitan.shortAbilityRu ?? ''
+        : featuredTitan.shortAbilityRu ?? `Синтез: ${ELEMENT_NAMES_RU[featuredTitan.recipe[0]]} + ${ELEMENT_NAMES_RU[featuredTitan.recipe[1]]}`;
+    } else if (featuredGuardian && featuredSolo) {
+      heroSubtitle = `${RANK_TITLES_RU[featuredGuardian.rank]} · Урон за забег: ${this.formatDamage(featuredGuardian.totalDamageDealt ?? 0)}`;
+    } else {
+      heroSubtitle = '2-Merge (1+1) · 15 Мифических Титанов VII';
+    }
+
+    let heroSprite: SpriteAsset | null = null;
+    if (featuredTitan) {
+      heroSprite = this.resolveTitanPortraitFrame(featuredTitan, 0);
+    } else if (featuredGuardian) {
+      if (featuredGuardian.rank >= 3) {
+        heroSprite = this.resolveGuardianCombatFrame(featuredGuardian, 0);
+      } else {
+        heroSprite = this.assets.guardiansT1Anim[featuredGuardian.element]?.[0] ?? null;
+      }
+    } else {
+      heroSprite = this.assets.guardiansT1Anim.fire?.[0] ?? null;
+    }
+
+    // 1. Background & Cinematic Vignette
+    offCtx.save();
+    offCtx.fillStyle = '#0c0e18';
+    offCtx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+    if (this.assets.arenaBgFull.complete && this.assets.arenaBgFull.naturalWidth > 0) {
+      offCtx.drawImage(this.assets.arenaBgFull, 0, 0, GAME_WIDTH, GAME_HEIGHT);
+    }
+
+    const vig = offCtx.createRadialGradient(540, 740, 140, 540, 960, 1260);
+    vig.addColorStop(0, 'rgba(10, 12, 22, 0.36)');
+    vig.addColorStop(0.55, 'rgba(10, 12, 22, 0.72)');
+    vig.addColorStop(1, 'rgba(8, 10, 18, 0.94)');
+    offCtx.fillStyle = vig;
+    offCtx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    const topShade = offCtx.createLinearGradient(0, 0, 0, 380);
+    topShade.addColorStop(0, 'rgba(8, 10, 18, 0.85)');
+    topShade.addColorStop(1, 'rgba(8, 10, 18, 0)');
+    offCtx.fillStyle = topShade;
+    offCtx.fillRect(0, 0, GAME_WIDTH, 380);
+
+    const botShade = offCtx.createLinearGradient(0, 1500, 0, GAME_HEIGHT);
+    botShade.addColorStop(0, 'rgba(8, 10, 18, 0)');
+    botShade.addColorStop(1, 'rgba(8, 10, 18, 0.92)');
+    offCtx.fillStyle = botShade;
+    offCtx.fillRect(0, 1500, GAME_WIDTH, GAME_HEIGHT - 1500);
+
+    // Elemental aura wash
+    offCtx.save();
+    offCtx.globalCompositeOperation = 'lighter';
+    const aura = offCtx.createRadialGradient(540, 690, 40, 540, 690, 520);
+    aura.addColorStop(0, `${heroColor}44`);
+    aura.addColorStop(0.5, `${heroSecondaryColor}1c`);
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    offCtx.fillStyle = aura;
+    offCtx.fillRect(0, 160, GAME_WIDTH, 1020);
+    offCtx.restore();
+
+    // Ornate double golden border + corner diamonds
+    offCtx.strokeStyle = '#d4a353';
+    offCtx.lineWidth = 6;
+    offCtx.beginPath();
+    offCtx.roundRect(24, 24, GAME_WIDTH - 48, GAME_HEIGHT - 48, 34);
+    offCtx.stroke();
+
+    offCtx.strokeStyle = 'rgba(255, 229, 153, 0.58)';
+    offCtx.lineWidth = 2.5;
+    offCtx.beginPath();
+    offCtx.roundRect(40, 40, GAME_WIDTH - 80, GAME_HEIGHT - 80, 26);
+    offCtx.stroke();
+
+    const corners: Vec2[] = [
+      { x: 48, y: 48 },
+      { x: GAME_WIDTH - 48, y: 48 },
+      { x: 48, y: GAME_HEIGHT - 48 },
+      { x: GAME_WIDTH - 48, y: GAME_HEIGHT - 48 },
+    ];
+    for (const c of corners) {
+      offCtx.save();
+      offCtx.translate(c.x, c.y);
+      offCtx.rotate(Math.PI * 0.25);
+      offCtx.fillStyle = '#ffe55c';
+      offCtx.strokeStyle = '#4f2c08';
+      offCtx.lineWidth = 2;
+      offCtx.fillRect(-10, -10, 20, 20);
+      offCtx.strokeRect(-10, -10, 20, 20);
+      offCtx.restore();
+    }
+
+    // Logo near top preserving aspect ratio
+    if (this.assets.gameLogo.complete && this.assets.gameLogo.naturalWidth > 0) {
+      const maxLogoW = 540;
+      const maxLogoH = 186;
+      const ratio = this.assets.gameLogo.naturalWidth / this.assets.gameLogo.naturalHeight;
+      let lw = maxLogoW;
+      let lh = lw / ratio;
+      if (lh > maxLogoH) {
+        lh = maxLogoH;
+        lw = lh * ratio;
+      }
+      offCtx.drawImage(this.assets.gameLogo, (GAME_WIDTH - lw) * 0.5, 58 + (maxLogoH - lh) * 0.5, lw, lh);
+    } else {
+      drawText('ELEMENTAL GUARDIANS', 540, 165, '#ffe55c', 56, 'center');
+    }
+    offCtx.restore();
+
+    // 2. Header Pill
+    const unlockedCount = Storage.getUnlockedTitanCount();
+    const wReached = Math.min(WAVES.length, this.status === 'victory' ? WAVES.length : this.waveIndex + 1);
+    const pillX = 82;
+    const pillY = 262;
+    const pillW = GAME_WIDTH - 164;
+    const pillH = 82;
+    offCtx.save();
+    const pillGrad = offCtx.createLinearGradient(pillX, pillY, pillX, pillY + pillH);
+    pillGrad.addColorStop(0, 'rgba(38, 28, 18, 0.94)');
+    pillGrad.addColorStop(1, 'rgba(20, 14, 10, 0.94)');
+    offCtx.fillStyle = pillGrad;
+    offCtx.strokeStyle = isCodexShare ? heroColor : this.mode === 'hard' ? '#ff7745' : '#ffe55c';
+    offCtx.lineWidth = 4;
+    offCtx.beginPath();
+    offCtx.roundRect(pillX, pillY, pillW, pillH, 41);
+    offCtx.fill();
+    offCtx.stroke();
+    offCtx.restore();
+
+    if (isCodexShare) {
+      drawFittedText(
+        `✦ КОДЕКС ТИТАНОВ VII · ОТКРЫТО ${unlockedCount}/15`,
+        540,
+        pillY + 51,
+        pillW - 56,
+        '#ffe894',
+        29,
+        'center'
+      );
+    } else if (this.mode === 'hard') {
+      const res = this.lastRunResult ?? this.computeHardScoreAndRank(this.status === 'victory');
+      drawFittedText(
+        `🔥 HARD · РАНГ ${res.rank} · СЧЁТ ${res.score}  ·  ВОЛНА ${wReached}/${WAVES.length}`,
+        540,
+        pillY + 51,
+        pillW - 56,
+        this.getRankBadgeColor(res.rank),
+        27,
+        'center'
+      );
+    } else {
+      const stateLabel = this.status === 'victory' ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ';
+      drawFittedText(
+        `🌟 ХРОНИКИ ДОЛИНЫ · ${stateLabel}  ·  ВОЛНА ${wReached}/${WAVES.length}`,
+        540,
+        pillY + 51,
+        pillW - 56,
+        '#a6ffbe',
+        27,
+        'center'
+      );
+    }
+
+    // 3. Center Hero Showcase
+    const heroCx = 540;
+    const pedCy = 824;
+
+    // Procedural light rays (balanced additive save/restore)
+    offCtx.save();
+    offCtx.globalCompositeOperation = 'lighter';
+    offCtx.translate(heroCx, 650);
+    const rayCount = 12;
+    for (let i = 0; i < rayCount; i++) {
+      const ang = (Math.PI * 2 * i) / rayCount + 0.14;
+      offCtx.save();
+      offCtx.rotate(ang);
+      const rg = offCtx.createLinearGradient(0, 0, 0, -330);
+      rg.addColorStop(0, `${heroColor}44`);
+      rg.addColorStop(0.55, `${heroSecondaryColor}16`);
+      rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      offCtx.fillStyle = rg;
+      offCtx.beginPath();
+      offCtx.moveTo(-18, 0);
+      offCtx.lineTo(-56, -330);
+      offCtx.lineTo(56, -330);
+      offCtx.lineTo(18, 0);
+      offCtx.closePath();
+      offCtx.fill();
+      offCtx.restore();
+    }
+    const coreGlow = offCtx.createRadialGradient(0, 0, 20, 0, 0, 240);
+    coreGlow.addColorStop(0, 'rgba(255, 250, 224, 0.42)');
+    coreGlow.addColorStop(0.5, `${heroColor}33`);
+    coreGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    offCtx.fillStyle = coreGlow;
+    offCtx.beginPath();
+    offCtx.arc(0, 0, 240, 0, Math.PI * 2);
+    offCtx.fill();
+    offCtx.restore();
+
+    // Ornate circular sanctuary pedestal
+    offCtx.save();
+    const pedShadow = offCtx.createRadialGradient(heroCx, pedCy + 20, 20, heroCx, pedCy + 20, 240);
+    pedShadow.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
+    pedShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    offCtx.fillStyle = pedShadow;
+    offCtx.beginPath();
+    offCtx.ellipse(heroCx, pedCy + 20, 240, 74, 0, 0, Math.PI * 2);
+    offCtx.fill();
+
+    // Outer gilded rim
+    const pedGrad = offCtx.createLinearGradient(heroCx, pedCy - 52, heroCx, pedCy + 52);
+    pedGrad.addColorStop(0, '#463829');
+    pedGrad.addColorStop(0.5, '#221a14');
+    pedGrad.addColorStop(1, '#120d0a');
+    offCtx.fillStyle = pedGrad;
+    offCtx.strokeStyle = '#e5bd6a';
+    offCtx.lineWidth = 5;
+    offCtx.beginPath();
+    offCtx.ellipse(heroCx, pedCy, 212, 54, 0, 0, Math.PI * 2);
+    offCtx.fill();
+    offCtx.stroke();
+
+    // Inner elemental rune ring
+    offCtx.strokeStyle = heroColor;
+    offCtx.lineWidth = 3;
+    offCtx.setLineDash([16, 10]);
+    offCtx.beginPath();
+    offCtx.ellipse(heroCx, pedCy - 4, 178, 40, 0, 0, Math.PI * 2);
+    offCtx.stroke();
+    offCtx.setLineDash([]);
+    offCtx.restore();
+
+    // Winged Astrolabe (Rank 7) behind sprite
+    if (heroRank === 7) {
+      this.drawWingedAstrolabe(heroCx, 636, heroColor, heroSecondaryColor, offCtx, 1.85);
+    }
+
+    // Crisp hero sprite portrait
+    if (heroSprite) {
+      const spriteCellH = heroRank === 7 ? 426 : heroRank === 6 ? 390 : heroRank >= 3 ? 360 : 310;
+      offCtx.save();
+      offCtx.shadowColor = heroColor;
+      offCtx.shadowBlur = 22;
+      drawFrameSprite(heroSprite, heroCx, pedCy + 6, spriteCellH);
+      offCtx.restore();
+    }
+
+    // Golden Crown (Rank 6) above hero head
+    if (heroRank === 6) {
+      this.drawGoldenCrown(heroCx, 468, heroColor, offCtx, 1.55);
+    }
+
+    // Hero Name, Rank/Elements Badge Row & Subtitle
+    const namePrefix = featuredTitan?.isPrimordialAbsolute ? '✦ ' : '';
+    drawFittedText(`${namePrefix}${heroName}`, heroCx, 916, 940, '#ffe894', 44, 'center');
+
+    // Measure & center rank + element badges row
+    offCtx.save();
+    const rankChipText = heroRank === 7 ? '✦ ТИТАН VII · 64×' : `РАНГ ${RANK_ROMAN[heroRank]}`;
+    offCtx.font = '900 20px Nunito, system-ui, sans-serif';
+    const rankChipW = offCtx.measureText(rankChipText).width + 34;
+    let totalBadgesW = rankChipW;
+    const elWidths: number[] = [];
+    for (const el of heroElements) {
+      const tw = offCtx.measureText(ELEMENT_NAMES_RU[el]).width;
+      const bw = 26 + tw + 30;
+      elWidths.push(bw);
+      totalBadgesW += 12 + bw;
+    }
+    let bx = heroCx - totalBadgesW * 0.5;
+    const by = 934;
+    offCtx.fillStyle = heroRank === 7 ? 'rgba(66, 46, 12, 0.94)' : 'rgba(26, 20, 14, 0.92)';
+    offCtx.strokeStyle = heroRank === 7 ? '#ffe55c' : heroColor;
+    offCtx.lineWidth = 2.5;
+    offCtx.beginPath();
+    offCtx.roundRect(bx, by, rankChipW, 38, 19);
+    offCtx.fill();
+    offCtx.stroke();
+    drawText(rankChipText, bx + rankChipW * 0.5, by + 26, heroRank === 7 ? '#ffe875' : '#fff4d4', 20, 'center');
+    bx += rankChipW + 12;
+    for (let i = 0; i < heroElements.length; i++) {
+      const usedW = drawOffElementBadge(heroElements[i], bx, by);
+      bx += usedW + 12;
+    }
+    offCtx.restore();
+
+    if (heroSubtitle) {
+      drawWrapped(heroSubtitle, heroCx, 1008, 880, 28, '#f0dec0', 22, 2, 'center');
+    }
+
+    // 4. Stats & Top-3 MVP Panel
+    const panelX = 76;
+    const panelY = 1068;
+    const panelW = GAME_WIDTH - 152;
+    const panelH = 446;
+
+    offCtx.save();
+    offCtx.fillStyle = 'rgba(18, 13, 12, 0.90)';
+    offCtx.strokeStyle = isCodexShare ? heroColor : '#d4a353';
+    offCtx.lineWidth = 4;
+    offCtx.beginPath();
+    offCtx.roundRect(panelX, panelY, panelW, panelH, 24);
+    offCtx.fill();
+    offCtx.stroke();
+    offCtx.restore();
+
+    if (isCodexShare && codexSpec) {
+      drawText('✦ БОЕВАЯ МОЩЬ · 64× ТИТАН VII', 540, panelY + 48, '#ffe599', 26, 'center');
+
+      const tileGap = 20;
+      const tileW = (panelW - 60 - tileGap * 2) / 3;
+      const tileH = 114;
+      const tileY = panelY + 72;
+      const dpsVal = getEffectiveDps(codexSpec, 1, 1);
+      const dmgLabel =
+        codexSpec.shotsPerAttack && codexSpec.shotsPerAttack > 1
+          ? `${codexSpec.damage}×${codexSpec.shotsPerAttack}`
+          : `${codexSpec.damage}`;
+
+      const statsCards = [
+        { title: 'УРОН (DMG)', value: dmgLabel, sub: `DPS ${dpsVal}`, color: '#ffad75' },
+        { title: 'КД (CD)', value: `${codexSpec.cooldown}с`, sub: codexSpec.isPrimordialAbsolute ? `Ульта: ${codexSpec.ultEveryNShots}-й` : 'Гибрид VII', color: '#7be8ff' },
+        { title: 'ДАЛЬНОСТЬ', value: `${codexSpec.range}`, sub: codexSpec.aoeRadius ? `AoE ${codexSpec.aoeRadius}px` : 'Прицельный', color: '#8effb2' },
+      ];
+      statsCards.forEach((sc, idx) => {
+        const tx = panelX + 30 + idx * (tileW + tileGap);
+        offCtx.save();
+        offCtx.fillStyle = 'rgba(34, 24, 18, 0.94)';
+        offCtx.strokeStyle = sc.color;
+        offCtx.lineWidth = 2.5;
+        offCtx.beginPath();
+        offCtx.roundRect(tx, tileY, tileW, tileH, 16);
+        offCtx.fill();
+        offCtx.stroke();
+        offCtx.restore();
+        drawText(sc.title, tx + tileW * 0.5, tileY + 32, '#d8c5a3', 18, 'center');
+        drawFittedText(sc.value, tx + tileW * 0.5, tileY + 74, tileW - 24, sc.color, 36, 'center');
+        drawFittedText(sc.sub, tx + tileW * 0.5, tileY + 101, tileW - 24, '#f2e4cc', 17, 'center');
+      });
+
+      const mechBoxX = panelX + 30;
+      const mechBoxY = panelY + 206;
+      const mechBoxW = panelW - 60;
+      const mechBoxH = 212;
+      offCtx.save();
+      offCtx.fillStyle = 'rgba(28, 20, 16, 0.9)';
+      offCtx.strokeStyle = 'rgba(255, 229, 153, 0.45)';
+      offCtx.lineWidth = 2;
+      offCtx.beginPath();
+      offCtx.roundRect(mechBoxX, mechBoxY, mechBoxW, mechBoxH, 16);
+      offCtx.fill();
+      offCtx.stroke();
+      offCtx.restore();
+
+      const mechHeader = codexSpec.isPrimordialAbsolute && codexSpec.ultNameRu
+        ? `Домен и Ульта «${codexSpec.ultNameRu}»`
+        : 'Домен и Уникальная Механика';
+      drawText(mechHeader, mechBoxX + 24, mechBoxY + 36, '#ffe599', 22, 'left');
+      drawWrapped(codexSpec.descriptionRu, mechBoxX + 24, mechBoxY + 72, mechBoxW - 48, 32, '#f5e8d2', 22, 4, 'left');
+    } else {
+      drawText('🏆 ТОП-3 MVP ПО УРОНУ', 540, panelY + 48, '#ffe599', 28, 'center');
+
+      const totalDmg = this.guardians.reduce((acc, g) => acc + (g.totalDamageDealt ?? 0), 0);
+      const ranked = [...this.guardians]
+        .sort((a, b) => {
+          const diff = (b.totalDamageDealt ?? 0) - (a.totalDamageDealt ?? 0);
+          if (diff !== 0) return diff;
+          return b.rank - a.rank;
+        })
+        .slice(0, 3);
+
+      if (ranked.length === 0) {
+        drawText('На поле не осталось стражей', 540, panelY + 240, '#c8b69b', 28, 'center');
+      } else {
+        const medals = ['🥇', '🥈', '🥉'];
+        const topDmg = Math.max(1, ranked[0].totalDamageDealt ?? 1);
+        const rowH = 104;
+        ranked.forEach((g, idx) => {
+          const ry = panelY + 76 + idx * (rowH + 18);
+          const spec = this.getGuardianDisplaySpec(g);
+          const tSpec = this.getGuardianTitanSpec(g);
+          const dmg = g.totalDamageDealt ?? 0;
+          const pct = totalDmg > 0 ? Math.round((dmg / totalDmg) * 100) : 0;
+          const ratio = Math.max(0.05, Math.min(1, dmg / topDmg));
+
+          offCtx.save();
+          offCtx.fillStyle = 'rgba(34, 24, 18, 0.94)';
+          offCtx.strokeStyle = spec.color;
+          offCtx.lineWidth = 3;
+          offCtx.beginPath();
+          offCtx.roundRect(panelX + 26, ry, panelW - 52, rowH, 16);
+          offCtx.fill();
+          offCtx.stroke();
+
+          // Element badge circle
+          const icon = this.assets.elementIcons[g.element];
+          const badgeCx = panelX + 94;
+          const badgeCy = ry + 38;
+          offCtx.fillStyle = 'rgba(14, 10, 8, 0.92)';
+          offCtx.strokeStyle = ELEMENT_COLORS[g.element];
+          offCtx.lineWidth = 2.5;
+          offCtx.beginPath();
+          offCtx.arc(badgeCx, badgeCy, 22, 0, Math.PI * 2);
+          offCtx.fill();
+          offCtx.stroke();
+          if (icon) {
+            offCtx.drawImage(icon.canvas, badgeCx - 16, badgeCy - 16, 32, 32);
+          }
+          offCtx.restore();
+
+          drawText(medals[idx], panelX + 54, ry + 48, '#ffe55c', 28, 'center');
+          const label = tSpec
+            ? `✦ ${tSpec.shortNameRu} VII`
+            : `${spec.nameRu} ${RANK_ROMAN[g.rank]}`;
+          drawFittedText(label, panelX + 128, ry + 46, panelW - 420, '#fff4d4', 27, 'left');
+          drawText(`${this.formatDamage(dmg)} (${pct}%)`, panelX + panelW - 48, ry + 46, '#ffe55c', 26, 'right');
+
+          const barX = panelX + 48;
+          const barY = ry + 70;
+          const barW = panelW - 96;
+          offCtx.save();
+          offCtx.fillStyle = 'rgba(0, 0, 0, 0.56)';
+          offCtx.beginPath();
+          offCtx.roundRect(barX, barY, barW, 18, 9);
+          offCtx.fill();
+          const bGrad = offCtx.createLinearGradient(barX, barY, barX + barW * ratio, barY);
+          bGrad.addColorStop(0, spec.color);
+          bGrad.addColorStop(1, tSpec ? tSpec.secondaryColor : '#ffe599');
+          offCtx.fillStyle = bGrad;
+          offCtx.beginPath();
+          offCtx.roundRect(barX, barY, Math.max(18, barW * ratio), 18, 9);
+          offCtx.fill();
+          offCtx.restore();
+        });
+      }
+    }
+
+    // 5. Summary Badges Row
+    const maxCombo = Math.max(this.maxRunReactionCombo, Storage.bestReactionCombo);
+    const hasMutators = this.mode === 'hard' && this.activeMutators.size > 0;
+    const sumGap = 20;
+    const sumW = (panelW - sumGap * 2) / 3;
+    const sumH = 92;
+    const sumY = hasMutators ? 1538 : 1564;
+
+    const comboHighlight = maxCombo >= 2;
+    const summaryBadges = [
+      {
+        title: 'РЕАКЦИИ',
+        value: `⚡ COMBO ×${maxCombo}`,
+        border: comboHighlight ? '#6be8ff' : '#7f725c',
+        valColor: comboHighlight ? '#8cf0ff' : '#f2e4cc',
+        glow: comboHighlight,
+      },
+      {
+        title: 'КОДЕКС VII',
+        value: `📖 ТИТАНЫ: ${unlockedCount}/15`,
+        border: '#ffe55c',
+        valColor: '#ffe894',
+        glow: false,
+      },
+      {
+        title: 'ПРОЦЕНТЫ',
+        value: `+${this.totalInterestEarned}🪙`,
+        border: '#73ff9d',
+        valColor: '#9effb3',
+        glow: false,
+      },
+    ];
+
+    summaryBadges.forEach((sb, idx) => {
+      const sx = panelX + idx * (sumW + sumGap);
+      offCtx.save();
+      offCtx.fillStyle = 'rgba(22, 16, 12, 0.92)';
+      offCtx.strokeStyle = sb.border;
+      offCtx.lineWidth = sb.glow ? 4 : 3;
+      if (sb.glow) {
+        offCtx.shadowColor = '#6be8ff';
+        offCtx.shadowBlur = 14;
+      }
+      offCtx.beginPath();
+      offCtx.roundRect(sx, sumY, sumW, sumH, 18);
+      offCtx.fill();
+      offCtx.stroke();
+      offCtx.restore();
+
+      drawText(sb.title, sx + sumW * 0.5, sumY + 30, '#d8c5a3', 16, 'center');
+      drawFittedText(sb.value, sx + sumW * 0.5, sumY + 70, sumW - 22, sb.valColor, 26, 'center');
+    });
+
+    // Active Hard Mode mutator stamps
+    if (hasMutators) {
+      const mutLabels: Record<MutatorId, string> = {
+        fragile_gate: '💀 Хрупкие врата ×1.25',
+        mana_inflation: '📈 Инфляция маны ×1.20',
+        twin_eclipse: '🌑 Двойное затмение ×1.30',
+      };
+      const stamps = (['fragile_gate', 'mana_inflation', 'twin_eclipse'] as MutatorId[])
+        .filter((id) => this.activeMutators.has(id))
+        .map((id) => mutLabels[id]);
+      const stampH = 44;
+      const stampY = sumY + sumH + 16;
+      const stampGap = 14;
+      offCtx.save();
+      offCtx.font = '900 18px Nunito, system-ui, sans-serif';
+      const widths = stamps.map((s) => offCtx.measureText(s).width + 32);
+      const totalW = widths.reduce((a, b) => a + b, 0) + stampGap * (stamps.length - 1);
+      let mx = 540 - totalW * 0.5;
+      stamps.forEach((s, idx) => {
+        const sw = widths[idx];
+        offCtx.fillStyle = 'rgba(72, 20, 18, 0.94)';
+        offCtx.strokeStyle = '#ff7745';
+        offCtx.lineWidth = 2.5;
+        offCtx.beginPath();
+        offCtx.roundRect(mx, stampY, sw, stampH, 22);
+        offCtx.fill();
+        offCtx.stroke();
+        drawText(s, mx + sw * 0.5, stampY + 29, '#ffd2b8', 18, 'center');
+        mx += sw + stampGap;
+      });
+      offCtx.restore();
+    }
+
+    // 6. Footer CTA
+    drawText('Сыграй бесплатно в браузере:', 540, 1766, '#f4e6ce', 27, 'center');
+    offCtx.save();
+    offCtx.shadowColor = 'rgba(255, 229, 92, 0.55)';
+    offCtx.shadowBlur = 16;
+    drawFittedText('onlineboard.fun/elemental-merge-td/', 540, 1826, 940, '#ffe55c', 40, 'center');
+    offCtx.restore();
+
+    try {
+      return await new Promise<Blob | null>((resolve) => {
+        offCanvas.toBlob((b) => resolve(b), 'image/png');
+      });
+    } catch {
+      return null;
+    }
   }
 
   private drawModalBox(x: number, y: number, w: number, h: number, title: string): void {
@@ -9689,7 +10638,7 @@ export class Game {
 
   private drawButton(r: Rect, label: string): void {
     this.ctx.drawImage(this.assets.btnBlueAction.canvas, r.x, r.y, r.w, r.h);
-    this.drawOutlinedText(label, r.x + r.w * 0.5, r.y + r.h * 0.62, '#ffffff', 30, 'center');
+    this.drawFittedOutlinedText(label, r.x + r.w * 0.5, r.y + r.h * 0.62, r.w - 30, '#ffffff', 30, 'center');
   }
 
   private drawOutlinedText(text: string, x: number, y: number, color: string, size: number, align: CanvasTextAlign): void {
