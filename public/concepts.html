@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Elemental Guardians — GDD v3.1 (2-Merge + Tower Defense)</title>
+    <title>Elemental Guardians — GDD v3.2 (Animation Juice, Viral Moments &amp; 2-Merge TD)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
@@ -355,14 +355,16 @@
   </head>
   <body>
     <header class="hero">
-      <h1>ELEMENTAL GUARDIANS — GDD v3.1</h1>
+      <h1>ELEMENTAL GUARDIANS — GDD v3.2</h1>
       <p class="subtitle">
-        Чистый <strong>2-Merge (1+1) + Tower Defense</strong>: 6 соло-ступеней («3 Возраста × ★/★★») →
-        <strong>✦ Супер-Фаза VII (64×, 15 Титанов)</strong>, Алтарь Призыва Ур. 1→3 («Волна Возвышения»),
-        18 волн (3 акта), экономика <code>Interest</code>, Кодекс <code>5×5</code> и режимы <em>Casual / Hard Mode</em>.
+        <strong>Animation Juice, Viral Moments &amp; Casual Retention</strong> — чистый <strong>2-Merge (1+1) + Tower Defense</strong>:
+        6 соло-ступеней → <strong>✦ Супер-Фаза VII (64×, 15 Титанов)</strong>, Алтарь Ур. 1→3, 18 волн,
+        <code>Interest</code>, <em>Casual / Hard Mode</em>, живая пружинная физика, <code>COMBO ×N</code>, 3 микро-квеста,
+        <code>×3</code> скорость и генератор <strong>PNG-карточек 1080×1920</strong>.
       </p>
       <div class="cta-row">
         <a class="btn btn-primary" href="./">▶ Играть в Living Battlefield</a>
+        <a class="btn btn-secondary" href="#v32">✨ Новое в GDD v3.2</a>
         <a class="btn btn-secondary" href="#mockups">12 Макетов (9:16)</a>
         <a class="btn btn-secondary" href="#storyboard">Storyboard (9 кадров)</a>
         <a class="btn btn-secondary" href="#logic">2-Merge, Алтарь &amp; Титаны VII</a>
@@ -372,8 +374,60 @@
     </header>
 
     <main>
+      <section id="v32">
+        <h2>✨ Новое в GDD v3.2: Animation Juice, Viral Moments &amp; Casual Retention</h2>
+        <p style="margin-top: -6px; color: var(--muted);">
+          Релиз v3.2 сохраняет всю боевую архитектуру v3.1 (<code>2-Merge 1+1</code>, 15 Титанов VII, Алтарь 1→3, 18 волн, Hard Mode) и
+          выводит на новый уровень тактильную отдачу, виральность и удержание первых 30 секунд.
+        </p>
+        <div class="grid-3" style="margin-top: 14px;">
+          <div class="card winner">
+            <span class="badge">JUICE &amp; ФИЗИКА</span>
+            <h4>Живая арена и пружинная отдача</h4>
+            <p style="margin:0;">
+              Демпфированный <code>squash &amp; stretch</code>, параболический <code>0.22с</code> <code>swapArc</code> при обмене и переносе,
+              инерционный драг с наклоном <code>±0.24 rad</code> и тенью, живое дыхание <code>±2.2%</code> и парение крылатых <code>R3+</code>.
+              Белые догоняющие <em>ghost bars</em> на HP и щитах, Y-разведённый pop-in <code>FloatingText</code>, микро-хитстоп <code>35–55ms</code>
+              (КД <code>0.22с</code>), туман, светлячки, портал у ворот и мерцающие жаровни.
+            </p>
+          </div>
+          <div class="card winner">
+            <span class="badge">VIRAL &amp; SHARE CARD 1080×1920</span>
+            <h4>Аддитивные VFX, Ритуалы и PNG-карточка</h4>
+            <p style="margin:0;">
+              Аддитивное свечение <code>'lighter'</code> (пул <code>≤ 260</code>), мировой <code>zoom-punch</code> <code>1.032–1.05</code>,
+              каскадная <code>60ms</code> Волна Возвышения, лучи + вспышка + баннер <code>2.2с</code> <strong>✦ ПРОБУЖДЁН</strong> для <code>Rank VII</code>,
+              комбо реакций <strong>COMBO ×N</strong> (окно <code>3.5с</code>) и 4 новых Web Audio синта.
+              Кнопка <strong>📤 ПОДЕЛИТЬСЯ</strong> (Победа, Поражение, Кодекс VII) рендерит Stories/Reels PNG <code>1080×1920</code>
+              (Web Share / скачивание / буфер + тост <code>📸 Карточка сохранена!</code>) + обновлённые OpenGraph мета-теги.
+            </p>
+          </div>
+          <div class="card winner">
+            <span class="badge">CASUAL FIRST-30S &amp; QoL</span>
+            <h4>Мгновенный старт, FTUE, Квесты и ×3</h4>
+            <p style="margin:0;">
+              Первый визит (<code>!ftueCompleted &amp;&amp; totalRuns === 0</code>) сразу стартует в <em>Casual</em> без блокирующего окна.
+              Кликабельный бейдж <strong>🌟 ХРОНИКИ ▾</strong> / <strong>🔥 HARD ▾</strong> (с отменой <code>✕ Продолжить текущий бой</code>),
+              3-шаговый указатель <code>uiPointerHand</code> (<code>summon → merge → position</code>), двойной тап на поляну (<code>340ms</code>) для авто-высадки,
+              скорость <strong>×1 / ×2 / ×3</strong> и 3 микро-квеста:
+              <code>wing_r3</code> (<code>+35</code> <span class="coin"></span>), <code>altar_lv2</code> (<code>+40</code> <span class="coin"></span>),
+              <code>titan_r7</code> (<code>+100</code> <span class="coin"></span>).
+            </p>
+          </div>
+        </div>
+        <div class="card" style="margin-top: 14px;">
+          <span class="badge">META PERSISTENCE · SaveDataV3 (v3.2)</span>
+          <p style="margin:0;">
+            Ключ <code>elemental_guardians_save_v1</code> (обратная совместимость сохранена) дополнен полями
+            <code>ftueCompleted</code>, <code>totalMerges</code>, <code>totalRuns</code> и <code>bestReactionCombo</code>.
+            Новые процедурные синты в <code>AudioEngine.ts</code>:
+            <code>playComboChime</code> · <code>playUiPopSynth</code> · <code>playSwapWhooshSynth</code> · <code>playQuestCompleteSynth</code>.
+          </p>
+        </div>
+      </section>
+
       <section id="concept">
-        <h2>1. Концепция v3.1, Core Loop и ограничения</h2>
+        <h2>1. Концепция v3.2, Core Loop и ограничения</h2>
         <p>
           <strong>Elemental Guardians</strong> полностью отказывается от механики Match-3, поля кристаллов и любых головоломок,
           превращаясь в тактильный и глубокий <strong>Merge + Tower Defense</strong>. Игрок защищает замок на протяжении
