@@ -16,6 +16,7 @@ import {
   EARLY_WAVE_BONUS,
   ELEMENT_COLORS,
   ELEMENTS,
+  ENEMY_PATH_FULL_UV,
   GAME_HEIGHT,
   GAME_WIDTH,
   HARD_BOSS_SLAM_STUN,
@@ -98,6 +99,30 @@ interface Rect {
   y: number;
   w: number;
   h: number;
+}
+
+interface AmbientMistParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  phase: number;
+  alpha: number;
+  isSparkle: boolean;
+}
+
+interface AmbientFirefly {
+  x: number;
+  y: number;
+  baseX: number;
+  baseY: number;
+  driftX: number;
+  driftY: number;
+  speedX: number;
+  speedY: number;
+  radius: number;
+  phase: number;
 }
 
 type PairInteraction =
@@ -267,6 +292,12 @@ export class Game {
 
   private screenShake = 0;
   private ritualSlowMoTimer = 0;
+  private hitStopTimer = 0;
+  private hitStopCooldown = 0;
+  private goldHudScale = 1.0;
+  private animScaleVel = new Map<number, { vx: number; vy: number }>();
+  private ambientMist: AmbientMistParticle[] = [];
+  private ambientFireflies: AmbientFirefly[] = [];
   private idleTimer = 0;
   private totalTime = 0;
 
@@ -277,6 +308,10 @@ export class Game {
     startY: number;
     x: number;
     y: number;
+    visualX: number;
+    visualY: number;
+    tilt: number;
+    lastX: number;
     moved: boolean;
   } | null = null;
   private static readonly HYBRID_MERGE_COMBAT_MAP = [
@@ -349,9 +384,103 @@ export class Game {
     this.ctx = canvas.getContext('2d')!;
     this.assets = assets;
 
+    this.initAmbientParticles();
     this.computeBookCardRects();
     this.setupInput();
     this.resetGame(true);
+  }
+
+  private initAmbientParticles(): void {
+    this.ambientMist = [];
+    for (let i = 0; i < 14; i++) {
+      const isSparkle = i >= 8;
+      this.ambientMist.push({
+        x: isSparkle ? 40 + Math.random() * 240 : 60 + Math.random() * 180,
+        y: isSparkle ? 420 + Math.random() * 140 : 260 + Math.random() * 260,
+        vx: isSparkle ? 10 + Math.random() * 14 : 14 + Math.random() * 18,
+        vy: isSparkle ? (Math.random() - 0.5) * 8 : 16 + Math.random() * 20,
+        radius: isSparkle ? 2.2 + Math.random() * 2.2 : 14 + Math.random() * 18,
+        phase: Math.random() * Math.PI * 2,
+        alpha: isSparkle ? 0.4 + Math.random() * 0.4 : 0.1 + Math.random() * 0.12,
+        isSparkle,
+      });
+    }
+
+    this.ambientFireflies = [];
+    for (let i = 0; i < 18; i++) {
+      const baseX = 90 + Math.random() * 900;
+      const baseY = 980 + Math.random() * 700;
+      this.ambientFireflies.push({
+        x: baseX,
+        y: baseY,
+        baseX,
+        baseY,
+        driftX: 24 + Math.random() * 44,
+        driftY: 16 + Math.random() * 32,
+        speedX: 0.35 + Math.random() * 0.45,
+        speedY: 0.45 + Math.random() * 0.5,
+        radius: 2.5 + Math.random() * 2.8,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  private updateAmbientParticles(dt: number): void {
+    const t = this.totalTime;
+    for (let i = 0; i < this.ambientMist.length; i++) {
+      const m = this.ambientMist[i];
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.isSparkle) {
+        if (m.x > 290 || m.y < 410 || m.y > 570) {
+          m.x = 36 + (i * 19) % 120;
+          m.y = 430 + ((t * 37 + i * 29) % 120);
+        }
+      } else {
+        if (m.x > 270 || m.y > 545) {
+          m.x = 52 + (i * 23) % 100;
+          m.y = 250 + ((t * 29 + i * 31) % 90);
+        }
+      }
+    }
+
+    for (let i = 0; i < this.ambientFireflies.length; i++) {
+      const f = this.ambientFireflies[i];
+      f.x = f.baseX + Math.sin(t * f.speedX + f.phase) * f.driftX;
+      f.y = f.baseY + Math.cos(t * f.speedY + f.phase * 1.3) * f.driftY;
+    }
+  }
+
+  private triggerGuardianSpring(g: Guardian, sx: number, sy: number, popDur = 0): void {
+    g.animScaleX = sx;
+    g.animScaleY = sy;
+    this.animScaleVel.set(g.id, { vx: 0, vy: 0 });
+    if (popDur > 0) {
+      g.spawnPopTimer = Math.max(g.spawnPopTimer ?? 0, popDur);
+    }
+  }
+
+  private triggerHitStop(durationSec: number): void {
+    if (this.hitStopCooldown > 0) return;
+    this.hitStopTimer = Math.max(this.hitStopTimer, Math.max(0.035, Math.min(0.055, durationSec)));
+    this.hitStopCooldown = 0.22;
+  }
+
+  private getGuardianRenderPos(g: Guardian): { x: number; y: number; groundY: number; isArcing: boolean } {
+    if (this.draggingGuardian?.guardian.id === g.id && this.draggingGuardian.moved) {
+      const dragY = this.draggingGuardian.visualY + 30;
+      return { x: this.draggingGuardian.visualX, y: dragY, groundY: dragY + 6, isArcing: false };
+    }
+    if (g.swapArc) {
+      const p = Math.max(0, Math.min(1, g.swapArc.t / g.swapArc.duration));
+      const eased = 1 - Math.pow(1 - p, 3);
+      const gx = g.swapArc.fromX + (g.swapArc.toX - g.swapArc.fromX) * eased;
+      const gy = g.swapArc.fromY + (g.swapArc.toY - g.swapArc.fromY) * eased;
+      const lift = Math.sin(Math.PI * eased) * 58;
+      return { x: gx, y: gy - lift, groundY: gy, isArcing: true };
+    }
+    const pos = this.getSlotPos(g.slotIndex);
+    return { x: pos.x, y: pos.y, groundY: pos.y, isArcing: false };
   }
 
   private computeBookCardRects(): void {
@@ -456,6 +585,10 @@ export class Game {
     this.bossMusicActive = false;
     this.screenShake = 0;
     this.ritualSlowMoTimer = 0;
+    this.hitStopTimer = 0;
+    this.hitStopCooldown = 0;
+    this.goldHudScale = 1.0;
+    this.animScaleVel.clear();
     this.idleTimer = 0;
     this.victoryAnimTimer = 0;
     this.fireworkTimer = 0;
@@ -507,6 +640,9 @@ export class Game {
       victoryJumpPhase: Math.random() * Math.PI * 2,
       investedGold: investedGold ?? BASE_SUMMON_COST * RANK_R1_EQUIVALENT[rank],
       totalDamageDealt: 0,
+      animScaleX: 1,
+      animScaleY: 1,
+      spawnPopTimer: 0,
     };
   }
 
@@ -667,6 +803,7 @@ export class Game {
         g.dragonId = g.element;
         g.attackAnimDuration = toRank <= 2 ? 0.48 : 0.9;
         g.pendingAttack = undefined;
+        this.triggerGuardianSpring(g, 0.82, 1.24, 0.32);
         promotedCount++;
 
         const pos = this.getSlotPos(g.slotIndex);
@@ -952,6 +1089,7 @@ export class Game {
 
   private update(rawDt: number): void {
     this.totalTime += rawDt;
+    this.updateAmbientParticles(rawDt);
 
     if (this.status === 'victory') {
       this.victoryAnimTimer += rawDt;
@@ -969,6 +1107,54 @@ export class Game {
 
     if (this.status !== 'playing' || this.dragonBookOpen || this.modeModalOpen) return;
 
+    const clampedRawDt = Math.min(rawDt, 0.05);
+    this.idleTimer += rawDt;
+    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 35);
+    if (this.hitStopCooldown > 0) this.hitStopCooldown = Math.max(0, this.hitStopCooldown - rawDt);
+
+    // Smooth damped drag follow + velocity-based horizontal tilt
+    if (this.draggingGuardian) {
+      const dg = this.draggingGuardian;
+      const damp = 1 - Math.exp(-24 * clampedRawDt);
+      dg.visualX += (dg.x - dg.visualX) * damp;
+      dg.visualY += (dg.y - dg.visualY) * damp;
+      const vx = clampedRawDt > 0.0001 ? (dg.visualX - dg.lastX) / clampedRawDt : 0;
+      const targetTilt = Math.max(-0.24, Math.min(0.24, vx * 0.00028));
+      const tiltDamp = 1 - Math.exp(-16 * clampedRawDt);
+      dg.tilt += (targetTilt - dg.tilt) * tiltDamp;
+      dg.lastX = dg.visualX;
+    }
+
+    // Smoothly decay HUD gold pulse scale
+    if (this.goldHudScale > 1.001) {
+      this.goldHudScale += (1.0 - this.goldHudScale) * (1 - Math.exp(-14 * clampedRawDt));
+    } else {
+      this.goldHudScale = 1.0;
+    }
+
+    // Flying gold coins (always continue during hitstop)
+    for (let i = this.goldParticles.length - 1; i >= 0; i--) {
+      const c = this.goldParticles[i];
+      c.t += rawDt * 1.25;
+      if (c.t >= c.duration) {
+        this.gold += c.amount;
+        this.goldHudScale = Math.min(1.26, Math.max(this.goldHudScale, 1.22));
+        this.goldParticles.splice(i, 1);
+      }
+    }
+
+    // Micro-hitstop: briefly pause combat simulation while keeping UI/drag/floating texts alive
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
+      for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = this.floatingTexts[i];
+        ft.t += rawDt;
+        ft.y += ft.vy * rawDt;
+        if (ft.t >= ft.duration) this.floatingTexts.splice(i, 1);
+      }
+      return;
+    }
+
     let worldScale = 1.0;
     if (this.ritualSlowMoTimer > 0) {
       this.ritualSlowMoTimer = Math.max(0, this.ritualSlowMoTimer - rawDt);
@@ -976,8 +1162,6 @@ export class Game {
     }
 
     const dt = rawDt * this.timeScale * worldScale;
-    this.idleTimer += rawDt;
-    if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 35);
 
     for (let i = 0; i < this.pedestalCrackTimer.length; i++) {
       if (this.pedestalCrackTimer[i] > 0) {
@@ -1009,19 +1193,9 @@ export class Game {
       }
     }
 
-    // Flying gold coins
-    for (let i = this.goldParticles.length - 1; i >= 0; i--) {
-      const c = this.goldParticles[i];
-      c.t += rawDt * 1.25;
-      if (c.t >= c.duration) {
-        this.gold += c.amount;
-        this.goldParticles.splice(i, 1);
-      }
-    }
-
     this.updateWaves(dt);
     this.updateMergeAnimations(dt, rawDt);
-    this.updateGuardians(dt);
+    this.updateGuardians(dt, clampedRawDt);
     this.updateBossTelegraphs(dt);
     this.updateProjectiles(dt);
     this.updateGroundPuddles(dt);
@@ -1256,6 +1430,9 @@ export class Game {
       isCommander,
       commanderAura,
       healBlockTimer: 0,
+      displayHp: hp,
+      displayShieldHp: shieldHp,
+      squashTimer: 0,
     });
     this.getEnemyMeta(enemyId).spawnWave = waveNumber;
   }
@@ -1641,6 +1818,9 @@ export class Game {
     const targetPos = this.getSlotPos(targetSlot);
     const totalInvested = participants.reduce((sum, g) => sum + g.investedGold, 0);
     const removeIds = new Set(participants.map((g) => g.id));
+    for (const id of removeIds) {
+      this.animScaleVel.delete(id);
+    }
     this.guardians = this.guardians.filter((g) => !removeIds.has(g.id));
     this.selectedId = null;
 
@@ -1710,6 +1890,7 @@ export class Game {
     const idx = this.guardians.indexOf(g);
     if (idx === -1) return;
     const pos = this.getSlotPos(g.slotIndex);
+    this.animScaleVel.delete(g.id);
     this.guardians.splice(idx, 1);
     if (this.selectedId === g.id) {
       this.selectedId = null;
@@ -1789,6 +1970,7 @@ export class Game {
             titanSpec.id,
             m.investedGold
           );
+          this.triggerGuardianSpring(newGuardian, 0.76, 1.3, 0.36);
           this.guardians.push(newGuardian);
           this.addFloatingText(`✦ ${titanSpec.nameRu}!`, m.x, m.y - 135, titanSpec.color, 36);
 
@@ -1813,6 +1995,7 @@ export class Game {
             soloSpec.element,
             m.investedGold
           );
+          this.triggerGuardianSpring(newGuardian, 0.76, 1.3, 0.36);
           this.guardians.push(newGuardian);
           this.addFloatingText(
             `${soloSpec.nameRu} ${RANK_ROMAN[m.targetRank]}!`,
@@ -1954,12 +2137,62 @@ export class Game {
     return false;
   }
 
-  private updateGuardians(dt: number): void {
+  private updateGuardians(dt: number, rawDt = dt): void {
+    const springDt = Math.min(rawDt, 0.035);
+    const arcDt = Math.min(rawDt, 0.05);
+    const stiffness = 220;
+    const damping = 16;
+
     for (const g of this.guardians) {
       g.idlePhase += dt;
       if (g.recoil > 0) g.recoil = Math.max(0, g.recoil - dt * 6);
       if (g.attackAnimTimer > 0) g.attackAnimTimer = Math.max(0, g.attackAnimTimer - dt);
       if (g.stunTimer > 0) g.stunTimer = Math.max(0, g.stunTimer - dt);
+
+      if (g.swapArc) {
+        g.swapArc.t += arcDt;
+        if (g.swapArc.t >= g.swapArc.duration) {
+          g.swapArc = undefined;
+          this.triggerGuardianSpring(g, 1.18, 0.84);
+        }
+      }
+
+      if ((g.spawnPopTimer ?? 0) > 0) {
+        g.spawnPopTimer = Math.max(0, (g.spawnPopTimer ?? 0) - springDt);
+      }
+
+      const sx = g.animScaleX ?? 1;
+      const sy = g.animScaleY ?? 1;
+      let vel = this.animScaleVel.get(g.id);
+      if (
+        Math.abs(sx - 1) > 0.001 ||
+        Math.abs(sy - 1) > 0.001 ||
+        (vel && (Math.abs(vel.vx) > 0.001 || Math.abs(vel.vy) > 0.001))
+      ) {
+        if (!vel) {
+          vel = { vx: 0, vy: 0 };
+          this.animScaleVel.set(g.id, vel);
+        }
+        const ax = (1 - sx) * stiffness - vel.vx * damping;
+        const ay = (1 - sy) * stiffness - vel.vy * damping;
+        vel.vx += ax * springDt;
+        vel.vy += ay * springDt;
+        const nextX = Math.max(0.55, Math.min(1.55, sx + vel.vx * springDt));
+        const nextY = Math.max(0.55, Math.min(1.55, sy + vel.vy * springDt));
+        if (
+          Math.abs(nextX - 1) < 0.001 &&
+          Math.abs(nextY - 1) < 0.001 &&
+          Math.abs(vel.vx) < 0.01 &&
+          Math.abs(vel.vy) < 0.01
+        ) {
+          g.animScaleX = 1;
+          g.animScaleY = 1;
+          this.animScaleVel.delete(g.id);
+        } else {
+          g.animScaleX = nextX;
+          g.animScaleY = nextY;
+        }
+      }
 
       if (g.state === 'active') {
         if (g.blinkRemaining > 0) {
@@ -1989,6 +2222,7 @@ export class Game {
         g.stateTimer -= dt;
         if (g.stateTimer <= 0) {
           g.state = 'active';
+          this.triggerGuardianSpring(g, 0.78, 1.28, 0.34);
           const pos = this.getSlotPos(g.slotIndex);
           audioEngine.playSfx('sfx_guardian_aura_chord', { x: pos.x, volume: 0.85, cooldownMs: 65 });
           this.vfx.push({
@@ -2198,10 +2432,14 @@ export class Game {
     this.damageEnemy(enemy, Math.round(dmg), element, armorPen, opts.triggerRecoil ?? true, sourceGuardianId, {
       autoThermalShock: opts.autoThermalShock,
       allowThermalShockShatter: opts.allowThermalShockShatter ?? true,
+      isCrit,
     });
 
-    if (isCrit && !isDarkJudgment) {
-      this.addFloatingText('КРИТ!', enemy.x, enemy.y - 78, '#ffeb6b', 26);
+    if (isCrit) {
+      this.triggerHitStop(0.038);
+      if (!isDarkJudgment) {
+        this.addFloatingText('КРИТ!', enemy.x, enemy.y - 78, '#ffeb6b', 26);
+      }
     }
 
     if (isDarkJudgment && (enemy.abyssMarkDamage ?? 0) > 0 && this.isEnemyAlive(enemy)) {
@@ -2395,6 +2633,7 @@ export class Game {
     const lordMult = this.isSlotCombat(g.slotIndex) ? this.getElementalLordDamageMult(g) : 1;
 
     g.shotsFired++;
+    this.triggerGuardianSpring(g, 1.12, 0.9);
 
     if (spec.healEveryNShots && g.shotsFired % spec.healEveryNShots === 0) {
       this.healBase(1, mouthX, mouthY - 24);
@@ -2435,6 +2674,7 @@ export class Game {
         const ultDmg = Math.round(damage * (spec.ultBonusMult ?? 1.75));
         audioEngine.playSfx('sfx_explosion_impact', { x: target.x, volume: 1.0, playbackRate: 0.85, cooldownMs: 55 });
         this.screenShake = Math.max(this.screenShake, 7);
+        this.triggerHitStop(0.048);
         this.vfx.push({ kind: 'explosion_fire', x: target.x, y: target.y, size: ultRadius * 1.1, t: 0, duration: 0.45 });
         this.vfx.push({ kind: 'ring', x: target.x, y: target.y, color: '#ffaa3b', size: ultRadius, t: 0, duration: 0.42 });
         this.addFloatingText('☄️ КАТАКЛИЗМ!', target.x, target.y - 88, '#ffd466', 28);
@@ -2482,6 +2722,7 @@ export class Game {
 
         audioEngine.playSfx('sfx_explosion_impact', { x: target.x, volume: 1.0, playbackRate: 0.78, cooldownMs: 55 });
         this.screenShake = Math.max(this.screenShake, 10);
+        this.triggerHitStop(0.048);
         this.addFloatingText('☄️ МЕТЕОРЫ ИГНИСА!', target.x, target.y - 96, '#ffd147', 30);
 
         for (const mp of meteorPoints) {
@@ -2514,6 +2755,7 @@ export class Game {
       if (g.rank === 6 && 'ultFreezeDuration' in spec && spec.ultFreezeDuration) {
         const ultRadius = spec.ultAoeRadius ?? 225;
         audioEngine.playSfx('sfx_frost_breath', { x: target.x, volume: 1.0, playbackRate: 0.85, cooldownMs: 55 });
+        this.triggerHitStop(0.048);
         this.vfx.push({ kind: 'splash_water', x: target.x, y: target.y, size: ultRadius * 0.9, t: 0, duration: 0.45 });
         this.vfx.push({ kind: 'ring', x: target.x, y: target.y, color: '#9be7ff', size: ultRadius, t: 0, duration: 0.48 });
         this.addFloatingText('❄️ АБСОЛЮТНЫЙ НОЛЬ!', target.x, target.y - 88, '#9be7ff', 28);
@@ -2539,6 +2781,7 @@ export class Game {
       // 4. Boreas VII Ult: Global Map Freeze (1.5s, bosses 0.75s) + brittle +35%
       if (g.rank === 7 && 'ultGlobalFreezeDuration' in spec && spec.ultGlobalFreezeDuration) {
         audioEngine.playSfx('sfx_frost_breath', { x: GAME_WIDTH * 0.5, volume: 1.0, playbackRate: 0.76, cooldownMs: 55 });
+        this.triggerHitStop(0.048);
         this.vfx.push({ kind: 'ring', x: padX, y: padY - 24, color: '#9be7ff', size: 680, t: 0, duration: 0.55 });
         this.addFloatingText('❄️ ВЕЧНАЯ МЕРЗЛОТА!', GAME_WIDTH * 0.5, 420, '#c7f5ff', 32);
 
@@ -2578,6 +2821,7 @@ export class Game {
           .slice(0, spec.ultTargets);
         const ultDmg = Math.round(damage * (spec.ultBonusMult ?? 1.5));
         audioEngine.playSfx('sfx_guardian_aura_chord', { x: mouthX, volume: 0.9, cooldownMs: 55 });
+        this.triggerHitStop(0.048);
         this.addFloatingText('🌸 ЦВЕТЕНИЕ ЖИЗНИ!', mouthX, mouthY - 40, '#9dff73', 28);
         for (const e of bloomTargets) {
           this.vfx.push({ kind: 'ring', x: e.x, y: e.y, color: '#73ff9d', size: 80, t: 0, duration: 0.38 });
@@ -2598,6 +2842,7 @@ export class Game {
           .filter((e) => this.isEnemyAlive(e))
           .sort((a, b) => b.pathDist - a.pathDist)
           .slice(0, spec.ultRootTargets);
+        this.triggerHitStop(0.048);
         this.addFloatingText('🌳 ГНЕВ ИГГДРАСИЛЯ!', mouthX, mouthY - 42, '#9dff73', 28);
         for (const e of rootTargets) {
           e.rootTimer = Math.max(e.rootTimer ?? 0, spec.ultRootDuration ?? 1.6);
@@ -2614,6 +2859,7 @@ export class Game {
       if (g.rank === 7 && 'ultGlobalDamage' in spec && spec.ultGlobalDamage) {
         const skyDmg = Math.round(spec.ultGlobalDamage * lordMult);
         audioEngine.playSfx('sfx_chain_lightning', { x: GAME_WIDTH * 0.5, volume: 1.0, playbackRate: 0.88, cooldownMs: 55 });
+        this.triggerHitStop(0.048);
         this.addFloatingText('☀️ СОЛНЕЧНЫЙ ЗЕНИТ!', GAME_WIDTH * 0.5, 420, '#ffd94a', 32);
         let beamCount = 0;
         for (const e of [...this.enemies]) {
@@ -2795,6 +3041,7 @@ export class Game {
       const isLightUlt =
         isUltShot && g.rank === 6 && 'ultChainNoDecay' in spec && Boolean(spec.ultChainNoDecay);
       if (isLightUlt) {
+        this.triggerHitStop(0.048);
         this.addFloatingText('⚡ НЕБЕСНЫЙ СУД!', target.x, target.y - 88, '#fff6a6', 28);
       }
 
@@ -3147,6 +3394,7 @@ export class Game {
 
       audioEngine.playSfx('sfx_explosion_impact', { x: target.x, volume: 0.95, playbackRate: 0.72, cooldownMs: 55 });
       this.screenShake = Math.max(this.screenShake, isErebusUlt ? 11 : 7);
+      this.triggerHitStop(0.048);
       this.vfx.push({ kind: 'ring', x: target.x, y: target.y, color: '#d48cff', size: ultRadius, t: 0, duration: 0.42 });
       this.addFloatingText('🕳️ СИНГУЛЯРНОСТЬ!', target.x, target.y - 92, '#d48cff', 28);
 
@@ -3158,6 +3406,7 @@ export class Game {
             pullBackDist: pullback,
             pullBackBossDist: undefined,
           });
+          e.squashTimer = Math.max(e.squashTimer ?? 0, 0.14);
         }
       }
       return;
@@ -3187,6 +3436,9 @@ export class Game {
   private triggerEnemyDeath(enemy: Enemy, element: ElementType): void {
     enemy.hp = 0;
     enemy.deathTimer = 0.3;
+    if (enemy.kind === 'stone_golem' || enemy.kind === 'magma_golem') {
+      this.triggerHitStop(0.055);
+    }
     this.awardGold(enemy.goldReward, enemy.x, enemy.y, true);
 
     // Boss Trophies: W6 -> Rank 3, W12 -> Rank 4, W15 (first golem) -> Rank 5
@@ -3381,6 +3633,8 @@ export class Game {
       allowThermalShockShatter?: boolean;
       skipAbyssAccum?: boolean;
       bypassShield?: boolean;
+      isCrit?: boolean;
+      isUltimate?: boolean;
     }
   ): void {
     if (!this.isEnemyAlive(enemy)) return;
@@ -3508,6 +3762,16 @@ export class Game {
 
     if (triggerRecoil || effective >= 45) {
       enemy.hitRecoilTimer = Math.max(enemy.hitRecoilTimer, 0.14);
+    }
+
+    const isStrongHit =
+      Boolean(opts?.isCrit) ||
+      Boolean(opts?.isUltimate) ||
+      enemy.kind === 'stone_golem' ||
+      enemy.kind === 'magma_golem' ||
+      effective >= Math.max(55, enemy.maxHp * 0.14);
+    if (isStrongHit) {
+      enemy.squashTimer = 0.14;
     }
 
     this.addFloatingText(
@@ -3700,6 +3964,24 @@ export class Game {
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
+
+      const dHp = e.displayHp ?? e.hp;
+      if (dHp > e.hp) {
+        e.displayHp = Math.max(e.hp, dHp - Math.max(e.maxHp * 0.48, (dHp - e.hp) * 4.8) * dt);
+      } else {
+        e.displayHp = e.hp;
+      }
+      const curShield = e.shieldHp ?? 0;
+      const sMax = Math.max(1, e.shieldMaxHp ?? curShield);
+      const dShield = e.displayShieldHp ?? curShield;
+      if (dShield > curShield) {
+        e.displayShieldHp = Math.max(curShield, dShield - Math.max(sMax * 0.48, (dShield - curShield) * 4.8) * dt);
+      } else {
+        e.displayShieldHp = curShield;
+      }
+      if ((e.squashTimer ?? 0) > 0) {
+        e.squashTimer = Math.max(0, (e.squashTimer ?? 0) - dt);
+      }
 
       if (e.deathTimer > 0) {
         e.deathTimer -= dt;
@@ -3946,7 +4228,16 @@ export class Game {
   }
 
   private addFloatingText(text: string, x: number, y: number, color: string, size = 28): void {
-    this.floatingTexts.push({ text, x, y, vy: -55, color, size, t: 0, duration: 0.85 });
+    let adjY = y;
+    for (let iter = 0; iter < 4; iter++) {
+      const collides = this.floatingTexts.some(
+        (ft) => ft.t < 0.45 && Math.abs(ft.x - x) < 72 && Math.abs(ft.y - adjY) < 30
+      );
+      if (!collides) break;
+      adjY -= 30;
+    }
+    adjY = Math.max(60, adjY);
+    this.floatingTexts.push({ text, x, y: adjY, vy: -55, color, size, t: 0, duration: 0.85 });
   }
 
   // ==================== INPUT ====================
@@ -4167,7 +4458,19 @@ export class Game {
         if (g.state !== 'active') continue;
         const pos = this.getSlotPos(g.slotIndex);
         if (Math.hypot(p.x - pos.x, p.y - (pos.y - 34)) < 78) {
-          this.draggingGuardian = { guardian: g, startX: p.x, startY: p.y, x: p.x, y: p.y, moved: false };
+          this.draggingGuardian = {
+            guardian: g,
+            startX: p.x,
+            startY: p.y,
+            x: p.x,
+            y: p.y,
+            visualX: pos.x,
+            visualY: pos.y - 30,
+            tilt: 0,
+            lastX: pos.x,
+            moved: false,
+          };
+          audioEngine.playUiPopSynth(1.08);
           audioEngine.playSfx('sfx_guardian_drag', { x: pos.x, volume: 0.85, cooldownMs: 55 });
           return;
         }
@@ -4181,10 +4484,19 @@ export class Game {
             if (this.isSlotOccupied(i)) continue;
             const pos = this.getSlotPos(i);
             if (Math.hypot(p.x - pos.x, p.y - (pos.y - 20)) < 76) {
+              const fromPos = this.getGuardianRenderPos(sel);
               sel.slotIndex = i;
               sel.pendingAttack = undefined;
+              sel.swapArc = {
+                fromX: fromPos.x,
+                fromY: fromPos.groundY,
+                toX: pos.x,
+                toY: pos.y,
+                t: 0,
+                duration: 0.22,
+              };
               this.selectedId = null;
-              audioEngine.playSfx('sfx_guardian_place', { x: pos.x, volume: 0.9 });
+              audioEngine.playSwapWhooshSynth(pos.x);
               return;
             }
           }
@@ -4236,31 +4548,64 @@ export class Game {
         }
       }
 
+      const dropFromX = dragState.visualX;
+      const dropFromY = dragState.visualY + 30;
+
       if (targetSlot !== -1 && targetSlot !== dragged.slotIndex) {
         const slotMerging = this.activeMergeAnimations.some((m) => m.slotIndex === targetSlot);
         const occupant = this.guardians.find((g) => g.slotIndex === targetSlot);
         const targetPos = this.getSlotPos(targetSlot);
 
         if (slotMerging) {
+          this.triggerGuardianSpring(dragged, 1.18, 0.84);
+          audioEngine.playUiPopSynth(0.92);
           audioEngine.playSfx('sfx_tile_swap', { x: targetPos.x, playbackRate: 0.78 });
         } else if (!occupant) {
           dragged.slotIndex = targetSlot;
           dragged.pendingAttack = undefined;
-          audioEngine.playSfx('sfx_guardian_place', { x: targetPos.x, volume: 0.9, cooldownMs: 55 });
+          dragged.swapArc = {
+            fromX: dropFromX,
+            fromY: dropFromY,
+            toX: targetPos.x,
+            toY: targetPos.y,
+            t: 0,
+            duration: 0.22,
+          };
+          audioEngine.playSwapWhooshSynth(targetPos.x);
         } else {
           const interaction = this.evaluatePairInteraction(dragged, occupant);
           if (interaction.kind === 'merge_ready') {
             this.executeMerge(interaction.participants, targetSlot, interaction.result);
           } else {
-            // Instant Swap positions cleanly!
+            // Parabolic Swap Arc for both guardians
             const oldSlot = dragged.slotIndex;
+            const oldPos = this.getSlotPos(oldSlot);
             dragged.slotIndex = targetSlot;
             occupant.slotIndex = oldSlot;
             dragged.pendingAttack = undefined;
             occupant.pendingAttack = undefined;
-            audioEngine.playSfx('sfx_guardian_place', { x: targetPos.x, volume: 0.85, cooldownMs: 55 });
+            dragged.swapArc = {
+              fromX: dropFromX,
+              fromY: dropFromY,
+              toX: targetPos.x,
+              toY: targetPos.y,
+              t: 0,
+              duration: 0.22,
+            };
+            occupant.swapArc = {
+              fromX: targetPos.x,
+              fromY: targetPos.y,
+              toX: oldPos.x,
+              toY: oldPos.y,
+              t: 0,
+              duration: 0.22,
+            };
+            audioEngine.playSwapWhooshSynth((oldPos.x + targetPos.x) * 0.5);
           }
         }
+      } else {
+        this.triggerGuardianSpring(dragged, 1.18, 0.84);
+        audioEngine.playUiPopSynth(0.92);
       }
     };
 
@@ -4409,6 +4754,76 @@ export class Game {
     ctx.fill();
     ctx.restore();
 
+    // Castle Gate breathing arcane purple portal & flickering warm pillar torches
+    const gateUv = ENEMY_PATH_FULL_UV[ENEMY_PATH_FULL_UV.length - 1];
+    const gateX = gateUv.x * GAME_WIDTH;
+    const gateY = gateUv.y * GAME_HEIGHT;
+    const gatePulse = 1 + Math.sin(this.totalTime * 2.8) * 0.1;
+    const gateGlowAlpha = 0.24 + (Math.sin(this.totalTime * 2.8) * 0.5 + 0.5) * 0.18;
+    ctx.save();
+    ctx.fillStyle = `rgba(142, 68, 255, ${gateGlowAlpha * 0.55})`;
+    ctx.beginPath();
+    ctx.ellipse(gateX, gateY - 6, 56 * gatePulse, 64 * gatePulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(210, 130, 255, ${gateGlowAlpha})`;
+    ctx.beginPath();
+    ctx.ellipse(gateX, gateY - 6, 30 * gatePulse, 40 * gatePulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Twin warm flickering gate pillar torches
+    for (let s = -1; s <= 1; s += 2) {
+      const tx = gateX + s * 56;
+      const ty = gateY + 14;
+      const flicker =
+        1 +
+        Math.sin(this.totalTime * 11.3 + s * 2.1) * 0.12 +
+        Math.sin(this.totalTime * 17.7 + s) * 0.06;
+      ctx.fillStyle = `rgba(255, 130, 36, ${0.15 * flicker})`;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 38 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 198, 72, ${0.32 * flicker})`;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 18 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 244, 185, ${0.7 * flicker})`;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 6.5 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pre-allocated waterfall/riverbank mist & sparkles (zero per-frame allocations)
+    for (let i = 0; i < this.ambientMist.length; i++) {
+      const m = this.ambientMist[i];
+      const wave = 0.5 + 0.5 * Math.sin(this.totalTime * (m.isSparkle ? 4.2 : 1.6) + m.phase);
+      if (m.isSparkle) {
+        ctx.fillStyle = `rgba(225, 248, 255, ${m.alpha * wave})`;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.radius * (0.7 + wave * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = `rgba(210, 240, 255, ${m.alpha * (0.55 + wave * 0.45)})`;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Pre-allocated drifting golden fireflies over lower sunlit meadow
+    for (let i = 0; i < this.ambientFireflies.length; i++) {
+      const f = this.ambientFireflies[i];
+      const glow = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this.totalTime * 2.7 + f.phase));
+      ctx.fillStyle = `rgba(255, 224, 102, ${0.14 * glow})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.radius * 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 248, 176, ${0.78 * glow})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.radius * (0.75 + glow * 0.35), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
     // Render diegetic Meadow Sanctuary Nests (slots 8..13) & 2 extra stone overlooks (slots 6..7)
     for (const slot of LIVING_SLOTS) {
       const pos = this.getSlotPos(slot.index);
@@ -4551,7 +4966,7 @@ export class Game {
     if (this.draggingGuardian?.moved) {
       const dg = this.draggingGuardian.guardian;
       const stats = this.getGuardianCombatStats(dg);
-      const hoverPos = { x: this.draggingGuardian.x, y: this.draggingGuardian.y + 20 };
+      const hoverPos = { x: this.draggingGuardian.visualX, y: this.draggingGuardian.visualY + 20 };
       this.renderRangeAndRoadCoverage(hoverPos, stats.range, ELEMENT_COLORS[dg.element]);
     } else if (this.selectedId !== null) {
       const sel = this.guardians.find((g) => g.id === this.selectedId && g.state === 'active');
@@ -4679,7 +5094,7 @@ export class Game {
     if (activeFocus && activeFocus.rank <= 6) {
       const focusOrigin =
         this.draggingGuardian?.guardian.id === activeFocus.id && this.draggingGuardian.moved
-          ? { x: this.draggingGuardian.x, y: this.draggingGuardian.y }
+          ? { x: this.draggingGuardian.visualX, y: this.draggingGuardian.visualY }
           : this.getSlotPos(activeFocus.slotIndex);
 
       for (const other of this.guardians) {
@@ -4750,7 +5165,8 @@ export class Game {
 
     for (const g of this.guardians) {
       const isDragged = this.draggingGuardian?.guardian.id === g.id && this.draggingGuardian.moved;
-      const pos = isDragged ? { x: this.draggingGuardian!.x, y: this.draggingGuardian!.y + 30 } : this.getSlotPos(g.slotIndex);
+      const renderPos = this.getGuardianRenderPos(g);
+      const dragTilt = isDragged ? this.draggingGuardian!.tilt : 0;
       const isDimmed =
         focusDimActive &&
         activeFocus !== null &&
@@ -4758,8 +5174,8 @@ export class Game {
         !compatibleMap.has(g.id);
       const idleGlint = readyPairIds.has(g.id) ? idleGlintPulse : 0;
       renderables.push({
-        y: isDragged ? 9999 : pos.y,
-        draw: () => this.renderGuardian(g, pos.x, pos.y, isDimmed, idleGlint),
+        y: isDragged ? 9999 : renderPos.isArcing ? renderPos.groundY + 120 : renderPos.y,
+        draw: () => this.renderGuardian(g, renderPos.x, renderPos.y, isDimmed, idleGlint, isDragged, dragTilt, renderPos.groundY),
       });
     }
 
@@ -5516,7 +5932,10 @@ export class Game {
     x: number,
     y: number,
     isDimmed = false,
-    idleGlint = 0
+    idleGlint = 0,
+    isDragged = false,
+    dragTilt = 0,
+    groundY = y
   ): void {
     const ctx = this.ctx;
     const animT1 = this.assets.guardiansT1Anim[g.element];
@@ -5572,43 +5991,49 @@ export class Game {
     const auraScale =
       g.rank === 7 ? 1.44 : g.rank === 6 ? 1.3 : g.rank === 5 ? 1.18 : g.rank >= 3 ? 1.08 : 0.96;
 
+    // Anchor pedestal/rings to the guardian's home/target slot while dragged or arcing
+    const isArcing = Boolean(g.swapArc);
+    const homePos = this.getSlotPos(g.slotIndex);
+    const pedX = isDragged || isArcing ? homePos.x : x;
+    const pedY = isDragged || isArcing ? homePos.y : y;
+
     // 1. Pedestal by Age / Rank ("3 Ages x Star/Diamond" + Rank 7 Titan)
     if (g.rank === 1) {
-      this.drawDarkStonePedestal(x, y + 6, 48, 22, null);
+      this.drawDarkStonePedestal(pedX, pedY + 6, 48, 22, null);
     } else if (g.rank === 2) {
-      this.drawDarkStonePedestal(x, y + 6, 53, 24, elColor);
+      this.drawDarkStonePedestal(pedX, pedY + 6, 53, 24, elColor);
     } else if (g.rank === 3) {
-      this.drawSilverOctagonPedestal(x, y + 6, 57, 26, false, elColor);
+      this.drawSilverOctagonPedestal(pedX, pedY + 6, 57, 26, false, elColor);
     } else if (g.rank === 4) {
-      this.drawSilverOctagonPedestal(x, y + 6, 61, 28, true, elColor);
+      this.drawSilverOctagonPedestal(pedX, pedY + 6, 61, 28, true, elColor);
     } else if (g.rank === 5) {
-      this.drawSprite(this.assets.auraGold, x, y + 6, 132 * 1.18, 66 * 1.18, 0.5, 0.5);
+      this.drawSprite(this.assets.auraGold, pedX, pedY + 6, 132 * 1.18, 66 * 1.18, 0.5, 0.5);
       ctx.save();
       ctx.strokeStyle = '#ffd54f';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 64, 29, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 64, 29, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     } else if (g.rank === 6) {
-      this.drawSprite(this.assets.auraGold, x, y + 6, 132 * 1.3, 66 * 1.3, 0.5, 0.5);
-      this.drawRainbowSynthesisRing(x, y + 6, 74, 34, 4.2);
+      this.drawSprite(this.assets.auraGold, pedX, pedY + 6, 132 * 1.3, 66 * 1.3, 0.5, 0.5);
+      this.drawRainbowSynthesisRing(pedX, pedY + 6, 74, 34, 4.2);
     } else {
       // Rank 7: Dual-color / Astral Altar (1.44x)
-      this.drawSprite(this.assets.auraGold, x, y + 6, 132 * 1.44, 66 * 1.44, 0.5, 0.5);
+      this.drawSprite(this.assets.auraGold, pedX, pedY + 6, 132 * 1.44, 66 * 1.44, 0.5, 0.5);
       ctx.save();
       ctx.strokeStyle = titanSpec?.color ?? elColor;
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 78, 36, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 78, 36, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.strokeStyle = titanSpec?.secondaryColor ?? '#ffe55c';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 65, 29, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 65, 29, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
-      this.drawTitanCadenceArc(g, titanSpec, x, y + 6);
+      this.drawTitanCadenceArc(g, titanSpec, pedX, pedY + 6);
     }
 
     if (isLordOrAbsolute) {
@@ -5619,7 +6044,7 @@ export class Game {
       ctx.setLineDash([12, 8]);
       ctx.lineDashOffset = -this.totalTime * 35;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 72 * auraScale, 34 * auraScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 72 * auraScale, 34 * auraScale, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -5633,7 +6058,7 @@ export class Game {
       ctx.shadowColor = '#ffe55c';
       ctx.shadowBlur = 16 * idleGlint;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 62 * auraScale, 29 * auraScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 62 * auraScale, 29 * auraScale, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -5643,14 +6068,52 @@ export class Game {
       ctx.strokeStyle = '#ffe55c';
       ctx.lineWidth = 4.5;
       ctx.beginPath();
-      ctx.ellipse(x, y + 6, 68, 33, 0, 0, Math.PI * 2);
+      ctx.ellipse(pedX, pedY + 6, 68, 33, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
     const isAttacking = g.attackAnimTimer > 0;
     const recoilScale = 1 + g.recoil * 0.05;
-    const jumpY = this.status === 'victory' ? Math.abs(Math.sin(g.victoryJumpPhase)) * -26 : 0;
+    const breathe = Math.sin(this.totalTime * 2.6 + g.idlePhase) * 0.022;
+    const springSx = g.animScaleX ?? 1;
+    const springSy = g.animScaleY ?? 1;
+    const dragScale = isDragged ? 1.08 : 1;
+    const finalSx = recoilScale * springSx * (1 + breathe) * dragScale;
+    const finalSy = recoilScale * springSy * (1 - breathe) * dragScale;
+
+    const hoverWave = Math.sin(this.totalTime * 2.2 + g.idlePhase);
+    const hoverY = g.rank >= 3 && !isDragged && !isArcing ? hoverWave * 6.5 : 0;
+    const jumpY = (this.status === 'victory' ? Math.abs(Math.sin(g.victoryJumpPhase)) * -26 : 0) + hoverY;
+
+    // Detached/dynamic ground contact shadow (shrunk while dragged, projected while arcing, inversely pulsing for winged hover)
+    const baseShadowRx = g.rank >= 5 ? 50 : g.rank >= 3 ? 44 : 38;
+    const baseShadowRy = g.rank >= 5 ? 20 : g.rank >= 3 ? 17 : 15;
+    if (isDragged) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 34, baseShadowRx * 0.72, baseShadowRy * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (isArcing) {
+      const liftRatio = Math.max(0, Math.min(1, (groundY - y) / 58));
+      const arcShadowScale = 1 - liftRatio * 0.28;
+      ctx.save();
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.42 - liftRatio * 0.16})`;
+      ctx.beginPath();
+      ctx.ellipse(x, groundY + 6, baseShadowRx * arcShadowScale, baseShadowRy * arcShadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (g.rank >= 3) {
+      const shadowPulse = 1 + hoverWave * 0.08;
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 6, baseShadowRx * shadowPulse, baseShadowRy * shadowPulse, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // 2. Prepare Y-sorted orbitals for Ranks 5 (2 crystals), 6 (3 shards), 7 (4 relic crystals)
     interface OrbitCrystal {
@@ -5744,7 +6207,7 @@ export class Game {
       const fIdx = this.getT2AnimFrameIndex(g);
       const spr = this.resolveGuardianCombatFrame(g, fIdx);
       if (spr) {
-        this.drawGridFrame(spr, x, y + 16 + jumpY, cellH, g.flipX, 0, recoilScale, recoilScale);
+        this.drawGridFrame(spr, x, y + 16 + jumpY, cellH, g.flipX, isDragged ? dragTilt : 0, finalSx, finalSy);
       }
     } else if (hasT1Anim) {
       let fIdx = 0;
@@ -5760,7 +6223,7 @@ export class Game {
       else fIdx = [0, 1, 2, 1][Math.floor(g.idlePhase * 6) % 4];
 
       const cellH = g.rank === 2 ? 172 : 154;
-      this.drawGridFrame(animT1[fIdx], x, y + 12 + jumpY, cellH, g.flipX, 0, recoilScale, recoilScale);
+      this.drawGridFrame(animT1[fIdx], x, y + 12 + jumpY, cellH, g.flipX, isDragged ? dragTilt : 0, finalSx, finalSy);
     }
     ctx.restore();
 
@@ -5782,13 +6245,13 @@ export class Game {
       ctx.save();
       ctx.fillStyle = 'rgba(8, 6, 14, 0.35)';
       ctx.beginPath();
-      ctx.ellipse(x, y - 46, 68, 86, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y - 46 + jumpY, 68, 86, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
     // Pedestal front badge ("★", "★★", "◆", "◆◆", gold "★", "👑", "✦ MAX" with NO merge stars!)
-    this.drawPedestalFrontBadge(g, x, y + 22, isDimmed ? 0 : idleGlint, titanSpec);
+    this.drawPedestalFrontBadge(g, pedX, pedY + 22, isDimmed ? 0 : idleGlint, titanSpec);
 
     // Cooldown bar on combat pedestals (neatly below front badge)
     if (this.isSlotCombat(g.slotIndex)) {
@@ -5796,8 +6259,8 @@ export class Game {
       const haste = this.getNeighborHasteMult(g);
       const cdRatio = Math.max(0, Math.min(1, 1 - g.attackCooldown / (stats.cooldown / haste)));
       const barW = 68;
-      const barX = x - barW * 0.5;
-      const barY = y + 36;
+      const barX = pedX - barW * 0.5;
+      const barY = pedY + 36;
       ctx.fillStyle = 'rgba(0,0,0,0.65)';
       ctx.fillRect(barX, barY, barW, 6);
       ctx.fillStyle = elColor;
@@ -5805,7 +6268,7 @@ export class Game {
     }
 
     if (g.stunTimer > 0) {
-      const stunY = g.rank === 7 ? y - 182 : g.rank === 6 ? y - 190 : y - 140;
+      const stunY = (g.rank === 7 ? y - 182 : g.rank === 6 ? y - 190 : y - 140) + jumpY;
       this.drawOutlinedText('💫', x, stunY, '#ff8866', 26, 'center');
     }
 
@@ -5855,7 +6318,16 @@ export class Game {
       else if (e.attackTimer > 0) frameIdx = 9;
       else if (e.idlePauseTimer > 0) frameIdx = 8;
       else frameIdx = Math.floor(e.walkPhase * 8) % 8;
-      this.drawGridFrame(frames[frameIdx], e.x, e.y, targetCellH, e.flipX);
+
+      const squashT = e.squashTimer ?? 0;
+      let enemyScaleX = 1;
+      let enemyScaleY = 1;
+      if (squashT > 0) {
+        const sq = Math.sin((squashT / 0.14) * Math.PI);
+        enemyScaleX = 1 + sq * 0.14;
+        enemyScaleY = 1 - sq * 0.12;
+      }
+      this.drawGridFrame(frames[frameIdx], e.x, e.y, targetCellH, e.flipX, 0, enemyScaleX, enemyScaleY);
     }
     ctx.restore();
 
@@ -5878,19 +6350,30 @@ export class Game {
     const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
     ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
     ctx.fillRect(barX + 3, barY + 3, barW - 6, barH - 6);
+    if ((e.displayHp ?? e.hp) > e.hp) {
+      const ghostRatio = Math.max(0, Math.min(1, (e.displayHp ?? e.hp) / e.maxHp));
+      ctx.fillStyle = 'rgba(255, 250, 235, 0.92)';
+      ctx.fillRect(barX + 3, barY + 3, (barW - 6) * ghostRatio, barH - 6);
+    }
     ctx.fillStyle = ratio > 0.4 ? '#4ce364' : '#ff4d4d';
     ctx.fillRect(barX + 3, barY + 3, (barW - 6) * ratio, barH - 6);
     ctx.drawImage(this.assets.uiHpBar.canvas, barX, barY, barW, barH);
 
     if (hasShield && e.shieldElement) {
       const sMax = Math.max(1, e.shieldMaxHp ?? e.shieldHp ?? 1);
-      const sRatio = Math.max(0, Math.min(1, (e.shieldHp ?? 0) / sMax));
+      const curShield = e.shieldHp ?? 0;
+      const sRatio = Math.max(0, Math.min(1, curShield / sMax));
       const sBarY = barY - 12;
       ctx.save();
       ctx.fillStyle = 'rgba(10, 14, 22, 0.85)';
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.5;
       ctx.fillRect(barX + 2, sBarY, barW - 4, 8);
+      if ((e.displayShieldHp ?? curShield) > curShield) {
+        const ghostSRatio = Math.max(0, Math.min(1, (e.displayShieldHp ?? curShield) / sMax));
+        ctx.fillStyle = 'rgba(255, 250, 235, 0.92)';
+        ctx.fillRect(barX + 3, sBarY + 1, (barW - 6) * ghostSRatio, 6);
+      }
       ctx.fillStyle = ELEMENT_COLORS[e.shieldElement];
       ctx.fillRect(barX + 3, sBarY + 1, (barW - 6) * sRatio, 6);
       ctx.strokeRect(barX + 2, sBarY, barW - 4, 8);
@@ -6018,8 +6501,15 @@ export class Game {
     this.drawOutlinedText(`${Math.min(this.waveIndex + 1, WAVES.length)}/${WAVES.length}`, 256, 70, '#ffd98e', 27, 'left');
 
     // Glossy Gold Coin Counter
+    ctx.save();
+    if (this.goldHudScale > 1.001) {
+      ctx.translate(456, 61);
+      ctx.scale(this.goldHudScale, this.goldHudScale);
+      ctx.translate(-456, -61);
+    }
     this.drawGoldCoin(415, 60, 20);
     this.drawOutlinedText(`${this.gold}`, 446, 71, '#ffe47a', 32, 'left');
+    ctx.restore();
 
     // x2 Speed button
     const sb = this.speedBtnRect;
@@ -6704,9 +7194,16 @@ export class Game {
 
     for (const ft of this.floatingTexts) {
       const p = Math.min(1, ft.t / ft.duration);
+      let popScale = 1;
+      if (ft.t < 0.14) {
+        const u = ft.t / 0.14;
+        popScale = u < 0.6 ? 0.45 + (1.24 - 0.45) * (u / 0.6) : 1.24 + (1.0 - 1.24) * ((u - 0.6) / 0.4);
+      }
       ctx.save();
       ctx.globalAlpha = p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3;
-      this.drawOutlinedText(ft.text, ft.x, ft.y, ft.color, ft.size, 'center');
+      ctx.translate(ft.x, ft.y);
+      ctx.scale(popScale, popScale);
+      this.drawOutlinedText(ft.text, 0, 0, ft.color, ft.size, 'center');
       ctx.restore();
     }
   }
