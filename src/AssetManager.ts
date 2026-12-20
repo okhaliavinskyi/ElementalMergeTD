@@ -134,6 +134,36 @@ function createRedDismissButtonSprite(): SpriteAsset {
 }
 
 /**
+ * Punches out the opaque green/dark track baked into `uiHpBar` (08_ui_hud_sheet) so live
+ * enemy HP fills and white trailing ghost bars render cleanly inside the ornate bronze bezel.
+ */
+function punchOutHpBarTrack(asset: SpriteAsset): SpriteAsset {
+  const ctx = asset.canvas.getContext('2d');
+  if (!ctx) return asset;
+  const w = asset.width;
+  const h = asset.height;
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+
+  for (let y = 0; y < h; y++) {
+    const ny = y / h;
+    if (ny < 0.3 || ny > 0.69) continue;
+    const cornerInset = Math.abs(ny - 0.495) * 0.08;
+    const minNx = 0.116 + cornerInset;
+    const maxNx = 0.9 - cornerInset;
+    const rowOffset = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      const nx = x / w;
+      if (nx >= minNx && nx <= maxNx) {
+        data[rowOffset + x * 4 + 3] = 0;
+      }
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return asset;
+}
+
+/**
  * Programmatic 18-frame mono-merge fallback when `merge_<el>_<el>_6x3.png` is missing on disk:
  * - Frames 0..6: two T1 dragons spiral inward in an elemental vortex + peak vfx_hatch_glow on frame 6
  * - Frames 7..17: smooth emergence and landing from the loaded `t2_<el>_anim_6x3.png` sheet
@@ -462,10 +492,20 @@ export async function loadAllAssets(): Promise<GameAssets> {
     dark: SpriteSheetAutoSlicer.sliceGrid(sheetDragonDark, 4, 3),
   };
   for (const frames of Object.values(guardiansT1Anim)) {
-    SpriteSheetAutoSlicer.stabilizeIdleAnchors(frames, [0, 1, 2, 3]);
+    SpriteSheetAutoSlicer.normalizeFootBaseline(frames, 0, 0.842, 0.04);
+    SpriteSheetAutoSlicer.stabilizeIdleAnchors(
+      frames,
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      0.055,
+      0.035,
+      0
+    );
   }
 
   const eggUniversalAnim = SpriteSheetAutoSlicer.sliceGrid(sheetEggUniversal, 4, 3);
+  SpriteSheetAutoSlicer.normalizeFootBaseline(eggUniversalAnim, 2, 0.9, 0.09);
+  SpriteSheetAutoSlicer.stabilizeIdleAnchors(eggUniversalAnim, [2, 1, 3, 4, 5, 6, 7], 0.05, 0.08, 2);
+
   const eggsAnim: Record<ElementType, SpriteAsset[]> = {
     fire: SpriteSheetAutoSlicer.sliceGrid(sheetEggFire, 4, 3),
     water: SpriteSheetAutoSlicer.sliceGrid(sheetEggWater, 4, 3),
@@ -473,8 +513,13 @@ export async function loadAllAssets(): Promise<GameAssets> {
     light: SpriteSheetAutoSlicer.sliceGrid(sheetEggLight, 4, 3),
     dark: SpriteSheetAutoSlicer.sliceGrid(sheetEggDark, 4, 3),
   };
+  for (const frames of Object.values(eggsAnim)) {
+    SpriteSheetAutoSlicer.normalizeFootBaseline(frames, 2, 0.9, 0.09);
+    SpriteSheetAutoSlicer.stabilizeIdleAnchors(frames, [2, 1, 3, 4, 5, 6, 7], 0.05, 0.08, 2);
+  }
 
   const enemyBoarAnimFrames = SpriteSheetAutoSlicer.sliceGrid(sheetEnemyBoar, 4, 3);
+  SpriteSheetAutoSlicer.normalizeFootBaseline(enemyBoarAnimFrames, 3, 0.89, 0.11);
   const enemiesAnim: Record<EnemyKind, SpriteAsset[]> = {
     slime: SpriteSheetAutoSlicer.sliceGrid(sheetEnemySlime, 4, 3),
     imp: SpriteSheetAutoSlicer.sliceGrid(sheetEnemyImp, 4, 3),
@@ -482,8 +527,16 @@ export async function loadAllAssets(): Promise<GameAssets> {
     stone_golem: SpriteSheetAutoSlicer.sliceGrid(sheetEnemyStoneGolem, 4, 3),
     magma_golem: SpriteSheetAutoSlicer.sliceGrid(sheetEnemyMagmaGolem, 4, 3),
   };
+  SpriteSheetAutoSlicer.normalizeFootBaseline(enemiesAnim.imp, 3, 0.89, 0.11);
   for (const heavyKind of ['shield_knight', 'stone_golem', 'magma_golem'] as const) {
-    SpriteSheetAutoSlicer.stabilizeIdleAnchors(enemiesAnim[heavyKind], [0, 1, 2, 3, 4, 5, 6, 7, 8], 0.05, 0.025);
+    SpriteSheetAutoSlicer.normalizeFootBaseline(enemiesAnim[heavyKind], 0, 0.935, 0.05);
+    SpriteSheetAutoSlicer.stabilizeIdleAnchors(
+      enemiesAnim[heavyKind],
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      0.06,
+      0.03,
+      0
+    );
   }
 
   // 05_enemies_sheet.png (2x2) & 13_enemies_extra_sheet.png (4x2) — legacy fallback
@@ -524,7 +577,14 @@ export async function loadAllAssets(): Promise<GameAssets> {
     const raw = mergeRawImages[idx];
     if (raw) {
       mergesAnim[key] = SpriteSheetAutoSlicer.sliceGrid(raw, 6, 3, 14, 0.5, 0.88);
-      SpriteSheetAutoSlicer.stabilizeIdleAnchors(mergesAnim[key], [15, 16, 17]);
+      SpriteSheetAutoSlicer.normalizeFootBaseline(mergesAnim[key], 17, 0.876, 0.06, 0.88);
+      SpriteSheetAutoSlicer.stabilizeIdleAnchors(
+        mergesAnim[key],
+        [17, 11, 12, 13, 14, 15, 16],
+        0.08,
+        0.05,
+        17
+      );
     }
   });
 
@@ -535,7 +595,21 @@ export async function loadAllAssets(): Promise<GameAssets> {
     if (raw) {
       dragonsT2Anim[id] = SpriteSheetAutoSlicer.sliceGrid(raw, 6, 3, 16, 0.5, 0.88);
       dedicatedT2Ids.add(id);
-      SpriteSheetAutoSlicer.stabilizeIdleAnchors(dragonsT2Anim[id], [0, 1, 2, 3, 4, 5]);
+      SpriteSheetAutoSlicer.normalizeFootBaseline(dragonsT2Anim[id], 0, 0.876, 0.04, 0.88);
+      SpriteSheetAutoSlicer.stabilizeIdleAnchors(
+        dragonsT2Anim[id],
+        [0, 1, 2, 3, 4, 5, 14, 15, 16, 17],
+        0.09,
+        0.05,
+        0
+      );
+      SpriteSheetAutoSlicer.stabilizeIdleAnchors(
+        dragonsT2Anim[id],
+        [0, 6, 7, 8, 9, 10, 11, 12, 13],
+        0.075,
+        0.065,
+        0
+      );
     }
   });
 
@@ -578,7 +652,9 @@ export async function loadAllAssets(): Promise<GameAssets> {
 
   // 08_ui_hud_sheet.png
   const hudManaPanel = SpriteSheetAutoSlicer.sliceRectWithTrim(sheet08, 0.17, 0.03, 0.83, 0.22);
-  const uiHpBar = SpriteSheetAutoSlicer.sliceRectWithTrim(sheet08, 0.17, 0.23, 0.83, 0.38);
+  const uiHpBar = punchOutHpBarTrack(
+    SpriteSheetAutoSlicer.sliceRectWithTrim(sheet08, 0.17, 0.23, 0.83, 0.38)
+  );
   const iconHeart = SpriteSheetAutoSlicer.sliceRectWithTrim(sheet08, 0.06, 0.40, 0.33, 0.65);
   const iconSkull = SpriteSheetAutoSlicer.sliceRectWithTrim(sheet08, 0.38, 0.40, 0.62, 0.65);
   const btnPause = SpriteSheetAutoSlicer.sliceRectWithTrim(sheet08, 0.68, 0.40, 0.93, 0.65);

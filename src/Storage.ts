@@ -33,6 +33,7 @@ export interface SaveDataV3 {
   dailyBestDate: string;
   dailyBestWave: number;
   dailyBestScore: number;
+  autoMergeEnabled: boolean;
 }
 
 const HARD_RANK_ORDER: Record<HardRank, number> = {
@@ -103,6 +104,7 @@ function createDefaultSave(): SaveDataV3 {
     dailyBestDate: '',
     dailyBestWave: 0,
     dailyBestScore: 0,
+    autoMergeEnabled: false,
   };
 }
 
@@ -160,6 +162,7 @@ class GameStorage {
         dailyBestDate: typeof rec.dailyBestDate === 'string' ? rec.dailyBestDate : '',
         dailyBestWave: sanitizeCount(rec.dailyBestWave, 0),
         dailyBestScore: sanitizeScore(rec.dailyBestScore, 0),
+        autoMergeEnabled: typeof rec.autoMergeEnabled === 'boolean' ? rec.autoMergeEnabled : false,
       };
     } catch {
       return createDefaultSave();
@@ -259,6 +262,15 @@ class GameStorage {
 
   get dailyBestScore(): number {
     return this.data.dailyBestScore;
+  }
+
+  get autoMergeEnabled(): boolean {
+    return this.data.autoMergeEnabled;
+  }
+
+  set autoMergeEnabled(val: boolean) {
+    this.data.autoMergeEnabled = Boolean(val);
+    this.persist();
   }
 
   recordEndlessWave(mode: GameMode, waveNumber: number): void {

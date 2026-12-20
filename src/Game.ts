@@ -161,12 +161,21 @@ type PairInteraction =
     }
   | { kind: 'swap' };
 
-interface SmartMergeAction {
+interface AutoMergeCandidate {
   participants: [Guardian, Guardian];
   targetSlot: number;
+  consumedSlot: number;
   result: MergeResultInfo;
-  labelTop: string;
-  labelBottom: string;
+}
+
+interface AutoMergeTether {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  color: string;
+  t: number;
+  duration: number;
 }
 
 interface EnemyCombatMeta {
@@ -406,6 +415,11 @@ export class Game {
   ] as const;
 
   private selectedId: number | null = null;
+  private autoMergeEnabled = false;
+  private autoMergeCooldown = 0;
+  private autoMergeChainCount = 0;
+  private autoMergeChainResetTimer = 0;
+  private autoMergeTethers: AutoMergeTether[] = [];
   private dragonBookOpen = false;
   private dragonBookTab: 'titans' | 'solo' = 'titans';
   private dragonBookSelectedId: TitanId = 'fire_water';
@@ -794,6 +808,11 @@ export class Game {
     this.victoryAnimTimer = 0;
     this.fireworkTimer = 0;
     this.selectedId = null;
+    this.autoMergeEnabled = this.ftueStep === 'done' ? Storage.autoMergeEnabled : false;
+    this.autoMergeCooldown = 0;
+    this.autoMergeChainCount = 0;
+    this.autoMergeChainResetTimer = 0;
+    this.autoMergeTethers = [];
     this.draggingGuardian = null;
     this.dragonBookOpen = false;
 
@@ -809,7 +828,7 @@ export class Game {
           ? `🔥 HARD · ВОЛНА 1/${WAVES.length}`
           : `ВОЛНА 1/${WAVES.length}`;
       const labelColor = this.isDailyChallenge ? '#9be7ff' : this.mode === 'hard' ? '#ff9866' : '#ffe885';
-      this.addFloatingText(waveLabel, GAME_WIDTH * 0.5, 220, labelColor, this.isDailyChallenge ? 34 : 44);
+      this.addFloatingText(waveLabel, GAME_WIDTH * 0.5, 335, labelColor, this.isDailyChallenge ? 34 : 44);
     }
   }
 
@@ -1609,6 +1628,7 @@ export class Game {
 
     this.updateWaves(dt);
     this.updateMergeAnimations(dt, rawDt);
+    this.updateAutoMerge(clampedRawDt);
     this.updateGuardians(dt, clampedRawDt);
     this.updateBossTelegraphs(dt);
     this.updateProjectiles(dt);
@@ -1682,7 +1702,7 @@ export class Game {
     const waveBanner = this.isEndless
       ? `♾️ ВОЛНА ${this.waveIndex + 1}`
       : `ВОЛНА ${this.waveIndex + 1}/${WAVES.length}`;
-    this.addFloatingText(waveBanner, GAME_WIDTH * 0.5, 220, this.isEndless ? '#e2a3ff' : '#ffe885', 46);
+    this.addFloatingText(waveBanner, GAME_WIDTH * 0.5, 335, this.isEndless ? '#e2a3ff' : '#ffe885', 46);
   }
 
   private updateWaves(dt: number): void {
@@ -2066,111 +2086,23 @@ export class Game {
   }
 
   /**
-   * Bottom-left Smart Merge button (`⚡ СЛИЯНИЕ ×2`):
-   * - Finds the best active `evaluateTwoMerge(a, b)` pair.
-   * - Prioritizes solo merges (`rank 1..5`), preferring combat-slot targets and consuming meadow twins first.
-   * - For `Rank 6 + Rank 6`: activates automatically ONLY when there are exactly 2 active Rank 6 guardians,
-   *   or when a Rank 6 is selected and all its partners produce a unique Titan outcome.
+   * Smart Auto-Merge Engine (`⚡ АВТО-МЕРЖ`):
+   * - Scans active solo guardians (`rank 1..5`) ONLY — NEVER auto-merges `Rank 6 + Rank 6 -> Titan VII`,
+   *   protecting the player's strategic choice among the 15 Rank VII Titans!
+   * - Domino cascade priority: lowest rank first (`R1 -> R2 -> ... -> R5`) so clutter clears rapidly
+   *   and spawns exciting chain merges, preferring road combat pedestals as targets and consuming meadow twins first.
    */
-  private findUnambiguousMergeAction(): SmartMergeAction | null {
-    const selected =
-      this.selectedId !== null
-        ? (this.guardians.find((g) => g.id === this.selectedId && g.state === 'active') ?? null)
-        : null;
-
-    if (selected) {
-      if (selected.rank <= 5) {
-        const candidates = this.guardians
-          .filter((g) => g.id !== selected.id)
-          .map((partner) => {
-            const res = evaluateTwoMerge(selected, partner);
-            if (!res) return null;
-            const placement = this.chooseTwoMergeTargetSlot(selected, partner);
-            return { partner, res, ...placement };
-          })
-          .filter(
-            (
-              c
-            ): c is {
-              partner: Guardian;
-              res: MergeResultInfo;
-              targetSlot: number;
-              isCombatTarget: boolean;
-              consumesMeadow: boolean;
-            } => Boolean(c)
-          );
-
-        if (candidates.length > 0) {
-          candidates.sort((c1, c2) => {
-            if (c1.isCombatTarget !== c2.isCombatTarget) return c1.isCombatTarget ? -1 : 1;
-            if (c1.consumesMeadow !== c2.consumesMeadow) return c1.consumesMeadow ? -1 : 1;
-            return c1.targetSlot - c2.targetSlot;
-          });
-          const best = candidates[0];
-          return {
-            participants: [selected, best.partner],
-            targetSlot: best.targetSlot,
-            result: best.res,
-            labelTop: '⚡ СЛИЯНИЕ ×2',
-            labelBottom: getMergePreviewText(best.res),
-          };
-        }
-        return null;
-      }
-
-      if (selected.rank === 6) {
-        const activeRank6 = this.guardians.filter((g) => g.state === 'active' && g.rank === 6);
-        const partners = activeRank6.filter((g) => g.id !== selected.id);
-        if (partners.length === 0) return null;
-
-        const outcomes = partners
-          .map((partner) => {
-            const res = evaluateTwoMerge(selected, partner);
-            if (!res) return null;
-            const placement = this.chooseTwoMergeTargetSlot(selected, partner);
-            return { partner, res, ...placement };
-          })
-          .filter(
-            (
-              c
-            ): c is {
-              partner: Guardian;
-              res: MergeResultInfo;
-              targetSlot: number;
-              isCombatTarget: boolean;
-              consumesMeadow: boolean;
-            } => Boolean(c)
-          );
-
-        const uniqueTitanIds = new Set(outcomes.map((o) => o.res.dragonId));
-        if (activeRank6.length === 2 || uniqueTitanIds.size === 1) {
-          outcomes.sort((c1, c2) => {
-            if (c1.isCombatTarget !== c2.isCombatTarget) return c1.isCombatTarget ? -1 : 1;
-            if (c1.consumesMeadow !== c2.consumesMeadow) return c1.consumesMeadow ? -1 : 1;
-            return c1.targetSlot - c2.targetSlot;
-          });
-          const best = outcomes[0];
-          return {
-            participants: [selected, best.partner],
-            targetSlot: best.targetSlot,
-            result: best.res,
-            labelTop: '⚡ СЛИЯНИЕ ×2',
-            labelBottom: getMergePreviewText(best.res),
-          };
-        }
-        return null;
-      }
-
-      return null;
-    }
-
-    // No manual selection: prioritize solo merges (rank 1..5)
-    const soloActive = this.guardians.filter((g) => g.state === 'active' && g.rank <= 5);
-    const soloCandidates: {
+  private findAutoMergeCandidate(): AutoMergeCandidate | null {
+    const draggedId = this.draggingGuardian?.guardian.id ?? null;
+    const soloActive = this.guardians.filter(
+      (g) => g.state === 'active' && g.rank <= 5 && g.id !== draggedId
+    );
+    const candidates: {
       a: Guardian;
       b: Guardian;
       res: MergeResultInfo;
       targetSlot: number;
+      consumedSlot: number;
       isCombatTarget: boolean;
       consumesMeadow: boolean;
     }[] = [];
@@ -2180,57 +2112,166 @@ export class Game {
         const res = evaluateTwoMerge(soloActive[i], soloActive[j]);
         if (!res) continue;
         const placement = this.chooseTwoMergeTargetSlot(soloActive[i], soloActive[j]);
-        soloCandidates.push({
+        const consumedSlot =
+          soloActive[i].slotIndex === placement.targetSlot
+            ? soloActive[j].slotIndex
+            : soloActive[i].slotIndex;
+        candidates.push({
           a: soloActive[i],
           b: soloActive[j],
           res,
-          ...placement,
+          targetSlot: placement.targetSlot,
+          consumedSlot,
+          isCombatTarget: placement.isCombatTarget,
+          consumesMeadow: placement.consumesMeadow,
         });
       }
     }
 
-    if (soloCandidates.length > 0) {
-      soloCandidates.sort((c1, c2) => {
-        if (c1.res.targetRank !== c2.res.targetRank) return c2.res.targetRank - c1.res.targetRank;
-        if (c1.isCombatTarget !== c2.isCombatTarget) return c1.isCombatTarget ? -1 : 1;
-        if (c1.consumesMeadow !== c2.consumesMeadow) return c1.consumesMeadow ? -1 : 1;
-        return c1.targetSlot - c2.targetSlot;
-      });
-      const best = soloCandidates[0];
-      return {
-        participants: [best.a, best.b],
-        targetSlot: best.targetSlot,
-        result: best.res,
-        labelTop: '⚡ СЛИЯНИЕ ×2',
-        labelBottom: getMergePreviewText(best.res),
-      };
+    if (candidates.length === 0) return null;
+
+    candidates.sort((c1, c2) => {
+      if (c1.a.rank !== c2.a.rank) return c1.a.rank - c2.a.rank;
+      if (c1.isCombatTarget !== c2.isCombatTarget) return c1.isCombatTarget ? -1 : 1;
+      if (c1.consumesMeadow !== c2.consumesMeadow) return c1.consumesMeadow ? -1 : 1;
+      return c1.targetSlot - c2.targetSlot;
+    });
+
+    const best = candidates[0];
+    return {
+      participants: [best.a, best.b],
+      targetSlot: best.targetSlot,
+      consumedSlot: best.consumedSlot,
+      result: best.res,
+    };
+  }
+
+  private countAvailableSoloMerges(): number {
+    const soloActive = this.guardians.filter((g) => g.state === 'active' && g.rank <= 5);
+    const buckets = new Map<string, number>();
+    for (const g of soloActive) {
+      const key = `${g.element}_${g.rank}`;
+      buckets.set(key, (buckets.get(key) ?? 0) + 1);
+    }
+    let pairs = 0;
+    for (const count of buckets.values()) {
+      pairs += Math.floor(count / 2);
+    }
+    return pairs;
+  }
+
+  private hasReadyTitanSynthesis(): boolean {
+    let count = 0;
+    for (const g of this.guardians) {
+      if (g.state === 'active' && g.rank === 6) {
+        count++;
+        if (count >= 2) return true;
+      }
+    }
+    return false;
+  }
+
+  private toggleAutoMerge(): void {
+    this.autoMergeEnabled = !this.autoMergeEnabled;
+    Storage.autoMergeEnabled = this.autoMergeEnabled;
+    audioEngine.playUiPopSynth(this.autoMergeEnabled ? 1.24 : 0.84);
+
+    const bx = this.mergeBtnRect.x + this.mergeBtnRect.w * 0.5;
+    const by = this.mergeBtnRect.y - 22;
+
+    if (this.autoMergeEnabled) {
+      this.autoMergeCooldown = 0;
+      const mergedImmediately = this.tryExecuteOneAutoMerge();
+      if (!mergedImmediately) {
+        this.addFloatingText('⚡ АВТО-МЕРЖ ВКЛ', bx, by, '#73ff9d', 24);
+      }
+    } else {
+      this.autoMergeChainCount = 0;
+      this.autoMergeChainResetTimer = 0;
+      this.addFloatingText('АВТО-МЕРЖ ВЫКЛ', bx, by, '#d8c5a3', 22);
+    }
+  }
+
+  private tryExecuteOneAutoMerge(): boolean {
+    const candidate = this.findAutoMergeCandidate();
+    if (!candidate) return false;
+
+    const fromPos = this.getSlotPos(candidate.consumedSlot);
+    const toPos = this.getSlotPos(candidate.targetSlot);
+    this.autoMergeTethers.push({
+      fromX: fromPos.x,
+      fromY: fromPos.y - 26,
+      toX: toPos.x,
+      toY: toPos.y - 26,
+      color: ELEMENT_COLORS[candidate.result.elA],
+      t: 0,
+      duration: 0.34,
+    });
+
+    this.autoMergeChainCount++;
+    this.autoMergeChainResetTimer = 1.6;
+    this.executeMerge(candidate.participants, candidate.targetSlot, candidate.result);
+
+    if (this.autoMergeChainCount >= 2) {
+      audioEngine.playComboChime(Math.min(6, this.autoMergeChainCount), toPos.x);
+      this.addFloatingText(
+        `⚡ КАСКАД ×${this.autoMergeChainCount}!`,
+        toPos.x,
+        toPos.y - 118,
+        '#ffe55c',
+        30
+      );
     }
 
-    // Rank 6 + Rank 6: auto-ready ONLY if there are exactly 2 active Rank 6 guardians
-    const activeRank6 = this.guardians.filter((g) => g.state === 'active' && g.rank === 6);
-    if (activeRank6.length === 2) {
-      const res = evaluateTwoMerge(activeRank6[0], activeRank6[1]);
-      if (res) {
-        const placement = this.chooseTwoMergeTargetSlot(activeRank6[0], activeRank6[1]);
-        return {
-          participants: [activeRank6[0], activeRank6[1]],
-          targetSlot: placement.targetSlot,
-          result: res,
-          labelTop: '⚡ СЛИЯНИЕ ×2',
-          labelBottom: getMergePreviewText(res),
-        };
+    this.autoMergeCooldown = 0.26;
+    return true;
+  }
+
+  private updateAutoMerge(rawDt: number): void {
+    const dt = Math.min(Math.max(0, rawDt), 0.05);
+    for (let i = this.autoMergeTethers.length - 1; i >= 0; i--) {
+      this.autoMergeTethers[i].t += dt;
+      if (this.autoMergeTethers[i].t >= this.autoMergeTethers[i].duration) {
+        this.autoMergeTethers.splice(i, 1);
       }
     }
 
-    return null;
+    if (this.autoMergeChainResetTimer > 0) {
+      this.autoMergeChainResetTimer = Math.max(0, this.autoMergeChainResetTimer - dt);
+      if (this.autoMergeChainResetTimer <= 0) {
+        this.autoMergeChainCount = 0;
+      }
+    }
+
+    if (
+      !this.autoMergeEnabled ||
+      this.draggingGuardian !== null ||
+      this.ritualSlowMoTimer > 0 ||
+      this.dragonBookOpen ||
+      this.modeModalOpen
+    ) {
+      return;
+    }
+
+    this.autoMergeCooldown = Math.max(0, this.autoMergeCooldown - dt);
+    if (this.autoMergeCooldown <= 0) {
+      this.tryExecuteOneAutoMerge();
+    }
   }
 
   private findHintMergePair(): { fromSlot: number; toSlot: number } | null {
-    const action = this.findUnambiguousMergeAction();
-    if (action) {
-      const toSlot = action.targetSlot;
-      const other = action.participants.find((p) => p.slotIndex !== toSlot) ?? action.participants[0];
-      return { fromSlot: other.slotIndex, toSlot };
+    const candidate = this.findAutoMergeCandidate();
+    if (candidate) {
+      return { fromSlot: candidate.consumedSlot, toSlot: candidate.targetSlot };
+    }
+    const activeRank6 = this.guardians.filter((g) => g.state === 'active' && g.rank === 6);
+    if (activeRank6.length >= 2) {
+      const placement = this.chooseTwoMergeTargetSlot(activeRank6[0], activeRank6[1]);
+      const fromSlot =
+        activeRank6[0].slotIndex === placement.targetSlot
+          ? activeRank6[1].slotIndex
+          : activeRank6[0].slotIndex;
+      return { fromSlot, toSlot: placement.targetSlot };
     }
     return null;
   }
@@ -2378,7 +2419,14 @@ export class Game {
     this.selectedId = null;
 
     const isTitanRitual = res.targetRank === 7;
-    const duration = isTitanRitual ? 1.65 : 1.25;
+    const duration =
+      res.targetRank === 7
+        ? 1.65
+        : res.targetRank === 2
+          ? 0.68
+          : res.targetRank === 3
+            ? 1.12
+            : 0.94;
     if (isTitanRitual) {
       this.ritualSlowMoTimer = Math.max(this.ritualSlowMoTimer, 0.55);
     }
@@ -2501,7 +2549,9 @@ export class Game {
         }
       }
 
-      if ((progress >= 6 / 18 || frameIdx >= 6) && !m.peakFlashTriggered) {
+      const peakTriggered =
+        m.targetRank === 2 ? progress >= 0.56 : progress >= 6 / 18 || frameIdx >= 6;
+      if (peakTriggered && !m.peakFlashTriggered) {
         m.peakFlashTriggered = true;
 
         if (m.isTitanRitual) {
@@ -2963,7 +3013,7 @@ export class Game {
             const atkDur = Math.min(0.48, effectiveCooldown * 0.85);
             g.attackAnimDuration = atkDur;
             g.attackAnimTimer = atkDur;
-            g.pendingAttack = { targetId: best.id, damage, delay: atkDur * (4 / 8) };
+            g.pendingAttack = { targetId: best.id, damage, delay: atkDur * (5 / 8) };
           } else {
             const totalTarget = 0.26 + 0.36 + 0.28;
             const scale = effectiveCooldown < totalTarget ? Math.max(0.62, (effectiveCooldown * 0.96) / totalTarget) : 1;
@@ -5002,6 +5052,18 @@ export class Game {
   private setupInput(): void {
     const unlockAudio = () => audioEngine.unlock();
     this.canvas.addEventListener('touchstart', unlockAudio, { passive: true });
+    window.addEventListener('keydown', (e) => {
+      if (
+        e.code === 'KeyA' &&
+        !e.repeat &&
+        this.status === 'playing' &&
+        !this.dragonBookOpen &&
+        !this.modeModalOpen
+      ) {
+        audioEngine.unlock();
+        this.toggleAutoMerge();
+      }
+    });
 
     this.canvas.addEventListener('pointerdown', (e) => {
       audioEngine.unlock();
@@ -5211,14 +5273,13 @@ export class Game {
         return;
       }
       if (this.hitRect(p, this.mergeBtnRect)) {
-        const action = this.findUnambiguousMergeAction();
-        if (action) {
-          this.executeMerge(action.participants, action.targetSlot, action.result);
-        } else if (
+        if (
           !this.hasAnyAvailableMerge() &&
           this.guardians.length + this.activeMergeAnimations.length >= TOTAL_SLOT_COUNT
         ) {
           this.triggerTransmutationCatalyst();
+        } else {
+          this.toggleAutoMerge();
         }
         return;
       }
@@ -6162,6 +6223,44 @@ export class Game {
       }
     }
 
+    // Active Smart Auto-Merge energy tether arcs + traveling orb
+    for (const tether of this.autoMergeTethers) {
+      const p = Math.max(0, Math.min(1, tether.t / tether.duration));
+      const fade = 1 - p;
+      const mx = (tether.fromX + tether.toX) * 0.5;
+      const my = (tether.fromY + tether.toY) * 0.5 - 56;
+      const orbX = (1 - p) * (1 - p) * tether.fromX + 2 * (1 - p) * p * mx + p * p * tether.toX;
+      const orbY = (1 - p) * (1 - p) * tether.fromY + 2 * (1 - p) * p * my + p * p * tether.toY;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = fade * 0.85;
+      ctx.strokeStyle = tether.color;
+      ctx.lineWidth = 10 * fade + 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tether.fromX, tether.fromY);
+      ctx.quadraticCurveTo(mx, my, tether.toX, tether.toY);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4 * fade + 1.5;
+      ctx.beginPath();
+      ctx.moveTo(tether.fromX, tether.fromY);
+      ctx.quadraticCurveTo(mx, my, tether.toX, tether.toY);
+      ctx.stroke();
+
+      const orbGrad = ctx.createRadialGradient(orbX, orbY, 2, orbX, orbY, 26);
+      orbGrad.addColorStop(0, '#ffffff');
+      orbGrad.addColorStop(0.45, tether.color);
+      orbGrad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.globalAlpha = Math.min(1, fade * 1.25);
+      ctx.fillStyle = orbGrad;
+      ctx.beginPath();
+      ctx.arc(orbX, orbY, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     // Sort & draw entities by Y (Titan Rituals render above dark vignette overlay)
     const renderables: { y: number; draw: () => void }[] = [];
     const titanRitualAnimations: MergeVfxEntity[] = [];
@@ -6247,7 +6346,9 @@ export class Game {
       const spr = this.assets.projectiles[p.element];
       const size = p.rank >= 3 ? 66 : 50;
       const aspect = spr.width / spr.height;
-      this.drawSprite(spr, p.x, p.y, size * aspect, size, 0.5, 0.5, false, p.rotation);
+      const drawRot =
+        p.element === 'dark' ? this.totalTime * 6.5 + p.id : p.rotation + Math.PI * 0.25;
+      this.drawSprite(spr, p.x, p.y, size * aspect, size, 0.5, 0.5, false, drawRot);
       if (p.secondaryElement) {
         ctx.save();
         ctx.strokeStyle = ELEMENT_COLORS[p.secondaryElement];
@@ -6418,6 +6519,44 @@ export class Game {
     const frames = this.assets.mergesAnim[m.mergeKey];
     if (!frames || frames.length === 0) return;
     const progress = Math.max(0, Math.min(0.9999, m.t / m.duration));
+
+    // Snappy T1 -> Rank 2 hatchling fusion: vortex & flash (frames 0..6), then actual T1 baby pop-in!
+    if (m.targetRank === 2) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, 0.45 + progress * 0.55);
+      this.drawSprite(this.assets.auraGold, m.x, m.y + 6, 148, 72, 0.5, 0.5);
+      ctx.restore();
+
+      if (progress < 0.62) {
+        const subP = progress / 0.62;
+        const vortexIdx = Math.min(6, Math.floor(subP * 7));
+        const sc = 0.94 + subP * 0.16;
+        this.drawGridFrame(frames[vortexIdx], m.x, m.y + 14, 186, false, 0, sc, sc);
+        return;
+      }
+
+      const emergeP = (progress - 0.62) / 0.38;
+      const t1Frames = this.assets.guardiansT1Anim[m.elA];
+      if (emergeP < 0.85) {
+        const glowS = 260 * (1 - emergeP * 0.65);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = (1 - emergeP) * 0.85;
+        this.drawSprite(this.assets.vfxHatchGlow, m.x, m.y - 42, glowS, glowS);
+        ctx.restore();
+      }
+      if (t1Frames && t1Frames.length === 12) {
+        const hatchSeq = [6, 7, 10, 0];
+        const t1Idx = hatchSeq[Math.min(3, Math.floor(emergeP * 4))];
+        const popScale =
+          emergeP < 0.55
+            ? 0.72 + (emergeP / 0.55) * 0.36
+            : 1.08 - ((emergeP - 0.55) / 0.45) * 0.08;
+        this.drawGridFrame(t1Frames[t1Idx], m.x, m.y + 12, 172, false, 0, popScale, popScale);
+      }
+      return;
+    }
+
     const frameIdx = Math.min(frames.length - 1, Math.floor(progress * 18));
 
     let scale = 1.0;
@@ -6476,7 +6615,8 @@ export class Game {
     this.drawSprite(this.assets.auraGold, m.x, m.y + 6, auraW, auraH, 0.5, 0.5);
     ctx.restore();
 
-    const cellH = m.isTitanRitual ? 268 : 212;
+    const cellHMap: Record<number, number> = { 3: 196, 4: 212, 5: 226, 6: 240, 7: 262 };
+    const cellH = cellHMap[m.targetRank] ?? 212;
     this.drawGridFrame(frames[frameIdx], m.x, m.y + 16, cellH, false, 0, scale, scaleY);
   }
 
@@ -7232,10 +7372,10 @@ export class Game {
       ctx.ellipse(x, groundY + 6, baseShadowRx * arcShadowScale, baseShadowRy * arcShadowScale, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-    } else if (g.rank >= 3) {
+    } else {
       const shadowPulse = profile.hoverAmpY > 0 ? 1 - breathWave * 0.05 : 1;
       ctx.save();
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.fillStyle = g.rank >= 3 ? 'rgba(0, 0, 0, 0.32)' : 'rgba(0, 0, 0, 0.28)';
       ctx.beginPath();
       ctx.ellipse(x, y + 6, baseShadowRx * shadowPulse, baseShadowRy * shadowPulse, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -7433,6 +7573,46 @@ export class Game {
       ctx.restore();
     }
 
+    // Soft elliptical ground contact shadow beneath every enemy (shrinks on slime hop frames)
+    const walkFrameIdx = hasAnim12
+      ? e.deathTimer > 0 || e.freezeTimer > 0 || e.stunTimer > 0
+        ? 11
+        : e.hitRecoilTimer > 0
+          ? 10
+          : e.attackTimer > 0
+            ? 9
+            : e.idlePauseTimer > 0
+              ? 8
+              : Math.floor(e.walkPhase * 8) % 8
+      : 0;
+    const shadowSpec =
+      e.kind === 'slime'
+        ? { rx: 28, ry: 11 }
+        : e.kind === 'imp'
+          ? { rx: 34, ry: 12 }
+          : e.kind === 'shield_knight'
+            ? { rx: 32, ry: 12 }
+            : e.kind === 'stone_golem'
+              ? { rx: 48, ry: 18 }
+              : { rx: 52, ry: 20 };
+    const slimeAirScale =
+      e.kind === 'slime' && walkFrameIdx >= 1 && walkFrameIdx <= 4 ? 0.72 : 1;
+    ctx.save();
+    ctx.globalAlpha = fadeAlpha;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(
+      e.x,
+      e.y + 4,
+      shadowSpec.rx * slimeAirScale,
+      shadowSpec.ry * slimeAirScale,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+    ctx.restore();
+
     ctx.save();
     ctx.globalAlpha = fadeAlpha;
     if (e.freezeTimer > 0) ctx.filter = 'hue-rotate(175deg) brightness(1.25) saturate(1.2)';
@@ -7440,12 +7620,7 @@ export class Game {
     else if (e.hitFlash > 0) ctx.filter = 'brightness(1.75)';
 
     if (hasAnim12) {
-      let frameIdx: number;
-      if (e.deathTimer > 0 || e.freezeTimer > 0 || e.stunTimer > 0) frameIdx = 11;
-      else if (e.hitRecoilTimer > 0) frameIdx = 10;
-      else if (e.attackTimer > 0) frameIdx = 9;
-      else if (e.idlePauseTimer > 0) frameIdx = 8;
-      else frameIdx = Math.floor(e.walkPhase * 8) % 8;
+      const frameIdx = walkFrameIdx;
 
       const squashT = e.squashTimer ?? 0;
       let enemyScaleX = 1;
@@ -7490,19 +7665,23 @@ export class Game {
     }
 
     const barW = e.kind.includes('golem') ? 104 : 74;
-    const barH = 15;
+    const barH = 18;
     const barX = e.x - barW * 0.5;
-    const barY = e.y - hpBarOffsetH * 0.95 - 12;
+    const barY = e.y - hpBarOffsetH * 0.95 - 14;
+    const innerX = barX + barW * 0.12;
+    const innerY = barY + barH * 0.3;
+    const innerW = barW * 0.77;
+    const innerH = barH * 0.4;
     const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-    ctx.fillRect(barX + 3, barY + 3, barW - 6, barH - 6);
+    ctx.fillStyle = 'rgba(20, 14, 10, 0.88)';
+    ctx.fillRect(innerX, innerY, innerW, innerH);
     if ((e.displayHp ?? e.hp) > e.hp) {
       const ghostRatio = Math.max(0, Math.min(1, (e.displayHp ?? e.hp) / e.maxHp));
       ctx.fillStyle = 'rgba(255, 250, 235, 0.92)';
-      ctx.fillRect(barX + 3, barY + 3, (barW - 6) * ghostRatio, barH - 6);
+      ctx.fillRect(innerX, innerY, innerW * ghostRatio, innerH);
     }
-    ctx.fillStyle = ratio > 0.4 ? '#4ce364' : '#ff4d4d';
-    ctx.fillRect(barX + 3, barY + 3, (barW - 6) * ratio, barH - 6);
+    ctx.fillStyle = ratio > 0.5 ? '#4ce364' : ratio > 0.25 ? '#ffc93c' : '#ff4d4d';
+    ctx.fillRect(innerX, innerY, innerW * ratio, innerH);
     ctx.drawImage(this.assets.uiHpBar.canvas, barX, barY, barW, barH);
 
     if (hasShield && e.shieldElement) {
@@ -7928,58 +8107,200 @@ export class Game {
     const ctx = this.ctx;
     ctx.save();
 
-    // 1. Left Contextual Button: 2-Merge or Transmute
+    // 1. Left Contextual Button: Smart Auto-Merge toggle (or emergency 14/14 Transmutation)
     const mb = this.mergeBtnRect;
-    const action = this.findUnambiguousMergeAction();
+    const readySoloPairs = this.countAvailableSoloMerges();
+    const hasTitanReady = this.hasReadyTitanSynthesis();
     const boardFullNoMerge =
-      !action &&
       !this.hasAnyAvailableMerge() &&
       this.guardians.length + this.activeMergeAnimations.length >= TOTAL_SLOT_COUNT;
 
-    if (action) {
-      const ftuePulse =
-        this.ftueStep === 'merge' ? 0.5 + 0.5 * Math.sin(this.totalTime * 7) : 0;
-      const grad = ctx.createLinearGradient(mb.x, mb.y, mb.x, mb.y + mb.h);
-      grad.addColorStop(0, '#44d678');
-      grad.addColorStop(1, '#1a7a3e');
-      ctx.save();
-      ctx.fillStyle = grad;
-      ctx.strokeStyle = ftuePulse > 0 ? '#fff6a6' : '#ffe55c';
-      ctx.lineWidth = ftuePulse > 0 ? 4 + ftuePulse * 3.5 : 4;
-      if (ftuePulse > 0) {
-        ctx.shadowColor = `rgba(255, 229, 92, ${0.55 + ftuePulse * 0.45})`;
-        ctx.shadowBlur = 12 + ftuePulse * 14;
-      }
+    if (boardFullNoMerge) {
+      ctx.fillStyle = '#2d104f';
       ctx.beginPath();
-      ctx.roundRect(mb.x, mb.y, mb.w, mb.h, 24);
+      ctx.roundRect(mb.x, mb.y + 6, mb.w, mb.h, 26);
       ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-      this.drawFittedOutlinedText(action.labelTop, mb.x + mb.w * 0.5, mb.y + 54, mb.w - 22, '#ffffff', 21, 'center');
-      this.drawFittedOutlinedText(action.labelBottom, mb.x + mb.w * 0.5, mb.y + 92, mb.w - 22, '#ffe885', 17, 'center');
-    } else if (boardFullNoMerge) {
-      ctx.fillStyle = '#6c2cb8';
+
+      const tGrad = ctx.createLinearGradient(mb.x, mb.y, mb.x, mb.y + mb.h);
+      tGrad.addColorStop(0, '#8d43e3');
+      tGrad.addColorStop(1, '#531b96');
+      ctx.fillStyle = tGrad;
       ctx.strokeStyle = '#ffe55c';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.roundRect(mb.x, mb.y, mb.w, mb.h, 24);
+      ctx.roundRect(mb.x, mb.y, mb.w, mb.h - 6, 24);
       ctx.fill();
       ctx.stroke();
       this.drawOutlinedText('✨ ТРАНСМУТАЦИЯ', mb.x + mb.w * 0.5, mb.y + 58, '#ffffff', 21, 'center');
       this.drawOutlinedText('Открыть слияние', mb.x + mb.w * 0.5, mb.y + 94, '#ffdfff', 18, 'center');
-    } else {
-      ctx.fillStyle = 'rgba(26, 20, 15, 0.85)';
-      ctx.strokeStyle = '#7a603a';
-      ctx.lineWidth = 3;
+    } else if (this.autoMergeEnabled) {
+      // 3D bevel base shadow
+      ctx.fillStyle = '#073320';
       ctx.beginPath();
-      ctx.roundRect(mb.x, mb.y, mb.w, mb.h, 24);
+      ctx.roundRect(mb.x, mb.y + 6, mb.w, mb.h, 26);
+      ctx.fill();
+
+      const grad = ctx.createLinearGradient(mb.x, mb.y, mb.x, mb.y + mb.h);
+      grad.addColorStop(0, '#2fd474');
+      grad.addColorStop(0.55, '#13804c');
+      grad.addColorStop(1, '#0c5233');
+      ctx.save();
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = '#ffe55c';
+      ctx.lineWidth = 4;
+      ctx.shadowColor = 'rgba(68, 255, 160, 0.55)';
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.roundRect(mb.x, mb.y, mb.w, mb.h - 6, 24);
       ctx.fill();
       ctx.stroke();
-      const sel = this.selectedId !== null ? this.guardians.find((g) => g.id === this.selectedId && g.state === 'active') : null;
-      const topTxt = sel?.rank === 6 ? 'Выбери пару VI' : 'Слияние ×2';
-      const botTxt = sel?.rank === 6 ? 'Тапни 2-го Владыку' : 'Перетащи пару';
-      this.drawOutlinedText(topTxt, mb.x + mb.w * 0.5, mb.y + 60, '#d8c5a3', 20, 'center');
-      this.drawOutlinedText(botTxt, mb.x + mb.w * 0.5, mb.y + 94, '#9c8b70', 17, 'center');
+      ctx.restore();
+
+      // Subtle orbiting golden shimmer along the active toggle border
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 247, 173, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([28, 120]);
+      ctx.lineDashOffset = -this.totalTime * 110;
+      ctx.beginPath();
+      ctx.roundRect(mb.x + 2, mb.y + 2, mb.w - 4, mb.h - 10, 22);
+      ctx.stroke();
+      ctx.restore();
+
+      // Top status pill ("● ВКЛ")
+      const pillW = 86;
+      const pillH = 26;
+      const pillX = mb.x + mb.w * 0.5 - pillW * 0.5;
+      const pillY = mb.y + 12;
+      ctx.fillStyle = 'rgba(7, 46, 28, 0.88)';
+      ctx.strokeStyle = '#8effbf';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, 13);
+      ctx.fill();
+      ctx.stroke();
+      this.drawOutlinedText('● ВКЛ', mb.x + mb.w * 0.5, pillY + 19, '#b5ffd6', 15, 'center');
+
+      this.drawFittedOutlinedText(
+        '⚡ АВТО-МЕРЖ',
+        mb.x + mb.w * 0.5,
+        mb.y + 72,
+        mb.w - 24,
+        '#ffffff',
+        22,
+        'center'
+      );
+
+      let subText = 'Авто I→VI · Активен';
+      let subColor = '#c8ffd9';
+      if (readySoloPairs > 0 || this.activeMergeAnimations.length > 0) {
+        subText = `Каскад… (${Math.max(1, readySoloPairs)} пар)`;
+        subColor = '#fff49c';
+      } else if (hasTitanReady) {
+        subText = '✦ Титан VI+VI вручную';
+        subColor = '#ffe55c';
+      }
+      this.drawFittedOutlinedText(
+        subText,
+        mb.x + mb.w * 0.5,
+        mb.y + 104,
+        mb.w - 22,
+        subColor,
+        16,
+        'center'
+      );
+    } else {
+      const invitePulse =
+        this.ftueStep === 'merge' || readySoloPairs > 0
+          ? 0.5 + 0.5 * Math.sin(this.totalTime * 6.5)
+          : 0;
+
+      // 3D bevel base shadow
+      ctx.fillStyle = '#120f0c';
+      ctx.beginPath();
+      ctx.roundRect(mb.x, mb.y + 6, mb.w, mb.h, 26);
+      ctx.fill();
+
+      const offGrad = ctx.createLinearGradient(mb.x, mb.y, mb.x, mb.y + mb.h);
+      offGrad.addColorStop(0, '#34302b');
+      offGrad.addColorStop(1, '#1e1b18');
+      ctx.save();
+      ctx.fillStyle = offGrad;
+      ctx.strokeStyle = invitePulse > 0 ? '#ffe55c' : '#9e8458';
+      ctx.lineWidth = invitePulse > 0 ? 3.5 + invitePulse * 2 : 3;
+      if (invitePulse > 0) {
+        ctx.shadowColor = `rgba(255, 229, 92, ${0.35 + invitePulse * 0.45})`;
+        ctx.shadowBlur = 10 + invitePulse * 10;
+      }
+      ctx.beginPath();
+      ctx.roundRect(mb.x, mb.y, mb.w, mb.h - 6, 24);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Top status pill ("ВЫКЛ")
+      const pillW = 78;
+      const pillH = 26;
+      const pillX = mb.x + mb.w * 0.5 - pillW * 0.5;
+      const pillY = mb.y + 12;
+      ctx.fillStyle = 'rgba(18, 15, 12, 0.85)';
+      ctx.strokeStyle = '#6f6252';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, 13);
+      ctx.fill();
+      ctx.stroke();
+      this.drawOutlinedText('ВЫКЛ', mb.x + mb.w * 0.5, pillY + 19, '#b8ab96', 15, 'center');
+
+      this.drawFittedOutlinedText(
+        '🔄 АВТО-МЕРЖ',
+        mb.x + mb.w * 0.5,
+        mb.y + 72,
+        mb.w - 24,
+        '#f0e2c6',
+        22,
+        'center'
+      );
+
+      let subText = 'Авто-слияние I→VI';
+      let subColor = '#a89a82';
+      if (readySoloPairs > 0) {
+        const pairWord =
+          readySoloPairs === 1 ? 'пару' : readySoloPairs < 5 ? 'пары' : 'пар';
+        subText = `Слить ${readySoloPairs} ${pairWord} (I→VI)`;
+        subColor = '#ffe885';
+      } else if (hasTitanReady) {
+        subText = '✦ Титан VI+VI вручную';
+        subColor = '#ffe55c';
+      }
+      this.drawFittedOutlinedText(
+        subText,
+        mb.x + mb.w * 0.5,
+        mb.y + 104,
+        mb.w - 22,
+        subColor,
+        16,
+        'center'
+      );
+
+      // Circular red-gold notification badge showing ready solo merge count when OFF
+      if (readySoloPairs > 0) {
+        const badgeX = mb.x + mb.w - 14;
+        const badgeY = mb.y + 10;
+        const badgeR = 20;
+        ctx.save();
+        ctx.fillStyle = '#e63946';
+        ctx.strokeStyle = '#ffe55c';
+        ctx.lineWidth = 3;
+        ctx.shadowColor = 'rgba(230, 57, 70, 0.7)';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(badgeX, badgeY, badgeR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        this.drawOutlinedText(`${readySoloPairs}`, badgeX, badgeY + 7, '#ffffff', 20, 'center');
+      }
     }
 
     // 2. Center Big SUMMON Button
@@ -8397,12 +8718,26 @@ export class Game {
       } else if (v.kind === 'beam_fire' || v.kind === 'beam_frost' || v.kind === 'beam_steam') {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        const spr = v.kind === 'beam_fire' ? this.assets.beamFireBreath : this.assets.beamFrostBreath;
         const ang = Math.atan2((v.targetY ?? v.y) - v.y, (v.targetX ?? v.x) - v.x);
-        const w = v.size * (0.8 + p * 0.25);
-        const h = w * (spr.height / spr.width);
-        ctx.globalAlpha = p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3;
-        this.drawSprite(spr, v.x, v.y, w, h, 0.05, 0.5, false, ang);
+        const alpha = p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3;
+        if (v.kind === 'beam_steam') {
+          const frostSpr = this.assets.beamFrostBreath;
+          const fireSpr = this.assets.beamFireBreath;
+          const fw = v.size * (0.8 + p * 0.25);
+          const fh = fw * (frostSpr.height / frostSpr.width);
+          const ow = v.size * (0.76 + p * 0.22);
+          const oh = ow * (fireSpr.height / fireSpr.width);
+          ctx.globalAlpha = alpha * 0.9;
+          this.drawSprite(frostSpr, v.x, v.y, fw, fh, 0.05, 0.5, false, ang);
+          ctx.globalAlpha = alpha * 0.45;
+          this.drawSprite(fireSpr, v.x, v.y, ow, oh, 0.05, 0.5, false, ang);
+        } else {
+          const spr = v.kind === 'beam_fire' ? this.assets.beamFireBreath : this.assets.beamFrostBreath;
+          const w = v.size * (0.8 + p * 0.25);
+          const h = w * (spr.height / spr.width);
+          ctx.globalAlpha = alpha;
+          this.drawSprite(spr, v.x, v.y, w, h, 0.05, 0.5, false, ang);
+        }
         ctx.restore();
       } else if (v.kind === 'beam_sunbloom') {
         ctx.save();
@@ -9005,7 +9340,19 @@ export class Game {
     ) {
       return;
     }
-    const hint = this.findHintMergePair();
+    if (this.autoMergeEnabled && !this.hasReadyTitanSynthesis()) return;
+    const hint = this.autoMergeEnabled
+      ? (() => {
+          const activeRank6 = this.guardians.filter((g) => g.state === 'active' && g.rank === 6);
+          if (activeRank6.length < 2) return null;
+          const placement = this.chooseTwoMergeTargetSlot(activeRank6[0], activeRank6[1]);
+          const fromSlot =
+            activeRank6[0].slotIndex === placement.targetSlot
+              ? activeRank6[1].slotIndex
+              : activeRank6[0].slotIndex;
+          return { fromSlot, toSlot: placement.targetSlot };
+        })()
+      : this.findHintMergePair();
     if (!hint) return;
     const start = this.getSlotPos(hint.fromSlot);
     const end = this.getSlotPos(hint.toSlot);

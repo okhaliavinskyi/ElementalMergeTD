@@ -48,6 +48,95 @@ export class SpriteSheetAutoSlicer {
     const imgData = tCtx.getImageData(0, 0, sw, sh);
     const data = imgData.data;
 
+    // Strip small disconnected border-bleed components touching any of the 4 cell edges
+    let totalOpaque = 0;
+    for (let i = 0; i < sw * sh; i++) {
+      if (data[i * 4 + 3] > alphaThreshold) totalOpaque++;
+    }
+
+    if (totalOpaque > 0) {
+      const visited = new Uint8Array(sw * sh);
+      const stack = new Int32Array(sw * sh);
+      const compPixels = new Int32Array(sw * sh);
+      const maxBleedArea = totalOpaque * 0.035;
+      let erasedAny = false;
+
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          const startIdx = y * sw + x;
+          if (visited[startIdx] || data[startIdx * 4 + 3] <= alphaThreshold) continue;
+
+          let sp = 0;
+          let cp = 0;
+          stack[sp++] = startIdx;
+          visited[startIdx] = 1;
+
+          let cMinX = x;
+          let cMaxX = x;
+          let cMinY = y;
+          let cMaxY = y;
+
+          while (sp > 0) {
+            const curr = stack[--sp];
+            compPixels[cp++] = curr;
+            const cy = (curr / sw) | 0;
+            const cx = curr - cy * sw;
+
+            if (cx < cMinX) cMinX = cx;
+            if (cx > cMaxX) cMaxX = cx;
+            if (cy < cMinY) cMinY = cy;
+            if (cy > cMaxY) cMaxY = cy;
+
+            if (cx > 0) {
+              const n = curr - 1;
+              if (!visited[n] && data[n * 4 + 3] > alphaThreshold) {
+                visited[n] = 1;
+                stack[sp++] = n;
+              }
+            }
+            if (cx + 1 < sw) {
+              const n = curr + 1;
+              if (!visited[n] && data[n * 4 + 3] > alphaThreshold) {
+                visited[n] = 1;
+                stack[sp++] = n;
+              }
+            }
+            if (cy > 0) {
+              const n = curr - sw;
+              if (!visited[n] && data[n * 4 + 3] > alphaThreshold) {
+                visited[n] = 1;
+                stack[sp++] = n;
+              }
+            }
+            if (cy + 1 < sh) {
+              const n = curr + sw;
+              if (!visited[n] && data[n * 4 + 3] > alphaThreshold) {
+                visited[n] = 1;
+                stack[sp++] = n;
+              }
+            }
+          }
+
+          const inThinEdgeStrip =
+            (cMinX === 0 && cMaxX <= 18) ||
+            (cMaxX === sw - 1 && cMinX >= sw - 19) ||
+            (cMinY === 0 && cMaxY <= 14) ||
+            (cMaxY === sh - 1 && cMinY >= sh - 15);
+
+          if (cp < maxBleedArea && inThinEdgeStrip) {
+            for (let k = 0; k < cp; k++) {
+              data[compPixels[k] * 4 + 3] = 0;
+            }
+            erasedAny = true;
+          }
+        }
+      }
+
+      if (erasedAny) {
+        tCtx.putImageData(imgData, 0, 0);
+      }
+    }
+
     let minX = sw;
     let minY = sh;
     let maxX = -1;
@@ -183,15 +272,62 @@ export class SpriteSheetAutoSlicer {
   }
 
   /**
+   * Aligns every frame in `frames` vertically so that the reference frame's bottom foot line
+   * (`alpha > 32`) renders at `targetFootYFrac` inside the source cell, unifying ground contact
+   * planes across different sprite sheets of the same family.
+   */
+  static normalizeFootBaseline(
+    frames: SpriteAsset[],
+    refIdx: number,
+    targetFootYFrac: number,
+    maxShiftFrac = 0.09,
+    baselineAnchorY = 0.9
+  ): void {
+    const refFrame = frames[refIdx];
+    if (!refFrame || refFrame.width <= 0 || refFrame.height <= 0) return;
+    const ctx = refFrame.canvas.getContext('2d');
+    if (!ctx) return;
+
+    const w = refFrame.width;
+    const h = refFrame.height;
+    const data = ctx.getImageData(0, 0, w, h).data;
+    let maxY = -1;
+    for (let y = h - 1; y >= 0 && maxY === -1; y--) {
+      const rowOffset = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        if (data[rowOffset + x * 4 + 3] > 32) {
+          maxY = y;
+          break;
+        }
+      }
+    }
+    if (maxY < 0) return;
+
+    const refSrcH = refFrame.sourceHeight ?? h;
+    const refAnchorY = refFrame.anchorY ?? baselineAnchorY;
+    const currentOffset = (maxY - h * refAnchorY) / refSrcH;
+    const targetOffset = targetFootYFrac - baselineAnchorY;
+    const deltaFrac = Math.max(-maxShiftFrac, Math.min(maxShiftFrac, currentOffset - targetOffset));
+
+    for (const frame of frames) {
+      if (!frame || frame.height <= 0) continue;
+      const srcH = frame.sourceHeight ?? frame.height;
+      const origAnchorY = frame.anchorY ?? baselineAnchorY;
+      frame.anchorY = origAnchorY + (deltaFrac * srcH) / frame.height;
+    }
+  }
+
+  /**
    * Aligns idle/walk animation frames so each frame's bottom foot-band centroid sits at the exact
-   * same offset from (x, y) as the first valid reference frame in `idleIndices`.
+   * same offset from (x, y) as the reference frame (`refIndex`, defaulting to the first valid frame in `idleIndices`).
    * Per-frame adjustments are clamped in source-cell fractions (defaults: X in [-0.09, 0.09], Y in [-0.04, 0.04]).
    */
   static stabilizeIdleAnchors(
     frames: SpriteAsset[],
     idleIndices: number[],
     maxDxSrc = 0.09,
-    maxDySrc = 0.04
+    maxDySrc = 0.04,
+    refIndex?: number
   ): void {
     interface FootMetrics {
       footCenterX: number;
@@ -247,6 +383,17 @@ export class SpriteSheetAutoSlicer {
     let refFrame: SpriteAsset | null = null;
     let refMetrics: FootMetrics | null = null;
     const measured: Array<{ frame: SpriteAsset; metrics: FootMetrics }> = [];
+
+    if (refIndex !== undefined && refIndex >= 0 && refIndex < frames.length) {
+      const candidate = frames[refIndex];
+      if (candidate) {
+        const m = measureFoot(candidate);
+        if (m) {
+          refFrame = candidate;
+          refMetrics = m;
+        }
+      }
+    }
 
     for (const idx of idleIndices) {
       if (idx < 0 || idx >= frames.length) continue;
