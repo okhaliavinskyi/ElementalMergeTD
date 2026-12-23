@@ -8011,7 +8011,7 @@ export class Game {
       ctx.fill();
       ctx.stroke();
       this.drawFittedOutlinedText(
-        '🏰 ЦИТАДЕЛЬ 5×5 ▸',
+        '✦ ЦИТАДЕЛЬ 5×5 ▸',
         cb.x + cb.w * 0.5,
         cb.y + cb.h * 0.5 + 7,
         cb.w - 20,
@@ -10280,7 +10280,7 @@ export class Game {
     this.drawButton(this.modalSfxBtnRect, audioEngine.sfxEnabled ? 'Звуки: ВКЛ' : 'Звуки: ВЫКЛ');
     this.drawButton(this.pauseChangeModeBtnRect, 'Сменить режим');
     if (this.onOpenCitadel) {
-      this.drawButton(this.pauseCitadelBtnRect, '🏰 Цитадель 5×5');
+      this.drawButton(this.pauseCitadelBtnRect, '✦ Цитадель 5×5');
     }
     ctx.restore();
   }

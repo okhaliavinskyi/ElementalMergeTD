@@ -973,7 +973,7 @@ export class CitadelGame {
       this.awardGold(l.goldReward, l.x, l.y, true);
       this.runScore += l.kind === 'chest' ? 180 : 60;
       this.spawnBurst(l.x, l.y, '#ffe55c', l.kind === 'chest' ? 24 : 14, 240, true);
-      this.addFloatingText(l.x, l.y - 46, `+${formatCompactNum(l.goldReward)}🪙`, '#ffe55c', '#3a1d00', l.kind === 'chest' ? 32 : 26);
+      this.addFloatingText(l.x, l.y - 46, `+${formatCompactNum(l.goldReward)}`, '#ffe55c', '#3a1d00', l.kind === 'chest' ? 32 : 26);
       audioEngine.playInterestChime(l.kind === 'chest' ? 4 : 2);
 
       // Chests can drop a bonus dragon directly onto a free cell!
@@ -1812,6 +1812,7 @@ export class CitadelGame {
     this.renderBackground();
     this.renderSquareArena();
     this.renderGridAndHighlights();
+    this.renderBarrierHpBadge();
     this.renderLoot();
     this.renderEnemies();
     this.renderUnits();
@@ -1996,18 +1997,29 @@ export class CitadelGame {
     ctx.lineWidth = 5;
     ctx.stroke();
     ctx.restore();
+  }
 
-    // Compact HP badge over the barrier
+  private renderBarrierHpBadge(): void {
+    const ctx = this.ctx;
     const hpRatio = Math.max(0, Math.min(1, this.gateHp / this.gateMaxHp));
-    ctx.fillStyle = 'rgba(20, 12, 8, 0.88)';
+    const bx = BARRIER_RECT.x - 24;
+    const by = BARRIER_RECT.y + BARRIER_RECT.h - 26;
+    const bw = 88;
+    const bh = 28;
+    ctx.save();
+    ctx.fillStyle = 'rgba(18, 12, 8, 0.92)';
+    ctx.strokeStyle = '#ffd54f';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(BARRIER_RECT.x - 24, BARRIER_RECT.y - 30, 88, 26, 8);
+    ctx.roundRect(bx, by, bw, bh, 9);
     ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = hpRatio > 0.4 ? '#4ce874' : '#ff4d4d';
     ctx.beginPath();
-    ctx.roundRect(BARRIER_RECT.x - 21, BARRIER_RECT.y - 27, 82 * hpRatio, 20, 6);
+    ctx.roundRect(bx + 3, by + 3, (bw - 6) * hpRatio, bh - 6, 7);
     ctx.fill();
-    this.drawOutlinedText(`${this.gateHp}`, BARRIER_RECT.x + 20, BARRIER_RECT.y - 10, '#ffffff', 17, 'center');
+    this.drawOutlinedText(`${this.gateHp}`, bx + bw * 0.5, by + 20, '#ffffff', 17, 'center', '#101010', 4.5);
+    ctx.restore();
   }
 
   private renderGridAndHighlights(): void {
@@ -2160,15 +2172,13 @@ export class CitadelGame {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#ffd53d';
-        ctx.font = '900 22px Nunito, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('🪙', 0, 14);
+        this.drawGoldCoin(0, 6, 12);
       }
       ctx.restore();
 
       // Bold golden HP number above loot (iconic screenshot style!)
-      this.drawOutlinedText(formatCompactNum(Math.ceil(l.hp)), l.x, l.y - 38, '#ffe942', 28, 'center', '#2b1600', 6);
+      const hpOffset = l.kind === 'chest' ? 49 : 41;
+      this.drawOutlinedText(formatCompactNum(Math.ceil(l.hp)), l.x, l.y - hpOffset, '#ffe942', 28, 'center', '#2b1600', 6);
     }
   }
 
@@ -2592,7 +2602,12 @@ export class CitadelGame {
 
     // Atlas button (?) & Pause button
     this.drawPillButton(this.atlasBtnRect, '?', '#3b2819', '#e8b959', '#ffe49e', 36);
-    this.drawSpriteAnchored(this.assets.btnPause, this.pauseBtnRect.x + this.pauseBtnRect.w * 0.5, this.pauseBtnRect.y + this.pauseBtnRect.h * 0.5, 74);
+    this.drawSpriteCentered(
+      this.assets.btnPause,
+      this.pauseBtnRect.x + this.pauseBtnRect.w * 0.5,
+      this.pauseBtnRect.y + this.pauseBtnRect.h * 0.5,
+      78
+    );
 
     // Row 2: Wave Pill + Gate HP + Max Level
     const wp = this.wavePillRect;
@@ -2798,7 +2813,8 @@ export class CitadelGame {
       ctx.fill();
       ctx.stroke();
       this.drawOutlinedText(`⬆ ЛАВКА ${this.shopTier}→${this.shopTier + 1}`, ub.x + ub.w * 0.5, ub.y + 46, canUp ? '#e6ffe0' : '#b8c0c8', 24, 'center');
-      this.drawOutlinedText(`${formatCompactNum(upCost)}🪙`, ub.x + ub.w * 0.5, ub.y + 92, canUp ? '#ffe55c' : '#9aa3ac', 29, 'center');
+      this.drawGoldCoin(ub.x + ub.w * 0.5 - 48, ub.y + 82, 13);
+      this.drawOutlinedText(formatCompactNum(upCost), ub.x + ub.w * 0.5 + 8, ub.y + 92, canUp ? '#ffe55c' : '#9aa3ac', 29, 'center');
     } else {
       this.drawPillButton(ub, '✦ МАКС. ЛАВКА', '#3d2c10', '#ffe55c', '#ffe55c', 23);
     }
@@ -2830,14 +2846,12 @@ export class CitadelGame {
     ctx.fill();
     ctx.stroke();
     this.drawOutlinedText(dragU ? 'БРОСЬ СЮДА' : 'ПРОДАТЬ', sb.x + sb.w * 0.5, sb.y + 50, activeSell ? '#ffe0e0' : '#9aa4ae', 25, 'center');
-    this.drawOutlinedText(
-      targetSellU ? `+${formatCompactNum(this.getSellValue(targetSellU))}🪙` : 'ВЫБЕРИ ЮНИТА',
-      sb.x + sb.w * 0.5,
-      sb.y + 92,
-      activeSell ? '#ffe55c' : '#7a838d',
-      activeSell ? 27 : 18,
-      'center'
-    );
+    if (targetSellU) {
+      this.drawGoldCoin(sb.x + sb.w * 0.5 - 40, sb.y + 82, 13);
+      this.drawOutlinedText(`+${formatCompactNum(this.getSellValue(targetSellU))}`, sb.x + sb.w * 0.5 + 12, sb.y + 92, '#ffe55c', 28, 'center');
+    } else {
+      this.drawOutlinedText('ВЫБЕРИ ЮНИТА', sb.x + sb.w * 0.5, sb.y + 92, '#7a838d', 18, 'center');
+    }
 
     // Bottom Info Strip
     const info = this.infoStripRect;
@@ -2878,7 +2892,7 @@ export class CitadelGame {
       );
     } else {
       this.drawOutlinedText(
-        '🏰 ЦИТАДЕЛЬ 5×5 · МЕРЖ ДО УР. 15',
+        '✦ ЦИТАДЕЛЬ 5×5 · МЕРЖ ДО УР. 15 ✦',
         info.x + info.w * 0.5,
         info.y + 50,
         '#ffe55c',
@@ -2900,20 +2914,20 @@ export class CitadelGame {
   private renderFtueHand(): void {
     if (this.status !== 'playing' || this.atlasOpen || this.totalMerges >= 2 || this.draggingUnitId !== null) return;
     const ctx = this.ctx;
-    const bob = Math.sin(this.totalTime * 6) * 14;
-    let hx = this.shopCardRects.B.x + this.shopCardRects.B.w * 0.5;
-    let hy = this.shopCardRects.B.y + this.shopCardRects.B.h * 0.55;
+    const bob = Math.sin(this.totalTime * 6) * 10;
+    let hx = this.shopCardRects.B.x + this.shopCardRects.B.w - 26;
+    let hy = this.shopCardRects.B.y + this.shopCardRects.B.h - 14;
 
     if (this.countMergeablePairs() > 0) {
-      hx = this.mergeAllBtnRect.x + this.mergeAllBtnRect.w * 0.5;
-      hy = this.mergeAllBtnRect.y + 62;
+      hx = this.mergeAllBtnRect.x + this.mergeAllBtnRect.w - 18;
+      hy = this.mergeAllBtnRect.y + this.mergeAllBtnRect.h - 4;
     } else if (this.gold < this.getCardCost('B')) {
       return;
     }
 
     ctx.save();
-    ctx.translate(hx + 24, hy + 28 + bob);
-    this.drawSpriteAnchored(this.assets.uiPointerHand, 0, 0, 96);
+    ctx.translate(hx, hy + bob);
+    this.drawSpriteCentered(this.assets.uiPointerHand, 0, 0, 74);
     ctx.restore();
   }
 
@@ -3174,6 +3188,11 @@ export class CitadelGame {
       drawW,
       drawH
     );
+  }
+
+  private drawSpriteCentered(spr: SpriteAsset, cx: number, cy: number, drawH: number): void {
+    const drawW = (spr.width / spr.height) * drawH;
+    this.ctx.drawImage(spr.canvas, cx - drawW * 0.5, cy - drawH * 0.5, drawW, drawH);
   }
 
   private drawGoldCoin(x: number, y: number, r: number): void {
