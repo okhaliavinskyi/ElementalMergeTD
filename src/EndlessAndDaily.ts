@@ -22,37 +22,45 @@ export function getWaveEntries(waveIndex: number): WaveEntry[] {
   }
 
   const extra = waveIndex - WAVES.length + 1; // 1 for Wave 19, 2 for Wave 20, ...
-  const scale = Number((112.0 * Math.pow(1.24, extra)).toFixed(2));
-  const eliteScale = Number((150.0 * Math.pow(1.24, extra)).toFixed(2));
-  const bossScale = Number((270.0 * Math.pow(1.26, extra)).toFixed(2));
+  const baseScale = 112.0 * Math.pow(1.24, extra);
+  const eliteScale = 150.0 * Math.pow(1.24, extra);
+  const bossScale = 270.0 * Math.pow(1.24, extra);
   const intervalTighten = Math.max(0.55, Math.pow(0.97, extra));
 
   const phase = extra % 3;
   if (phase === 1) {
-    // Vanguard Surge (W19, W22, W25...)
+    // Vanguard Surge (W19, W22, W25...) — high-HP fast pack with extra golems for monotonic ramp
+    const vanguardScale = Number((baseScale * 1.12).toFixed(2));
+    const vanguardElite = Number((eliteScale * 1.3).toFixed(2));
     return [
-      { kind: 'imp', count: Math.min(28, 18 + Math.floor(extra / 2)), interval: Number((0.46 * intervalTighten).toFixed(2)), hpScale: scale },
-      { kind: 'shield_knight', count: Math.min(24, 15 + Math.floor(extra / 2)), interval: Number((0.58 * intervalTighten).toFixed(2)), hpScale: scale },
-      { kind: 'stone_golem', count: 2 + Math.floor(extra / 6), interval: 2.0, hpScale: eliteScale },
+      { kind: 'imp', count: Math.min(28, 18 + Math.floor(extra / 2)), interval: Number((0.46 * intervalTighten).toFixed(2)), hpScale: vanguardScale },
+      { kind: 'shield_knight', count: Math.min(24, 15 + Math.floor(extra / 2)), interval: Number((0.58 * intervalTighten).toFixed(2)), hpScale: vanguardScale },
+      { kind: 'stone_golem', count: 2 + Math.floor(extra / 3), interval: 1.9, hpScale: vanguardElite },
     ];
   }
 
   if (phase === 2) {
     // Siege Wave (W20, W23, W26...)
+    const siegeScale = Number((baseScale * 0.96).toFixed(2));
+    const siegeElite = Number((eliteScale * 0.98).toFixed(2));
+    const siegeBoss = Number((bossScale * 0.85).toFixed(2));
     return [
-      { kind: 'slime', count: Math.min(28, 18 + Math.floor(extra / 2)), interval: Number((0.44 * intervalTighten).toFixed(2)), hpScale: scale },
-      { kind: 'shield_knight', count: Math.min(26, 16 + Math.floor(extra / 2)), interval: Number((0.56 * intervalTighten).toFixed(2)), hpScale: scale },
-      { kind: 'stone_golem', count: 2 + Math.floor(extra / 6), interval: 2.0, hpScale: eliteScale },
-      { kind: 'magma_golem', count: 1 + Math.floor(extra / 9), interval: 2.6, hpScale: bossScale },
+      { kind: 'slime', count: Math.min(28, 18 + Math.floor(extra / 2)), interval: Number((0.44 * intervalTighten).toFixed(2)), hpScale: siegeScale },
+      { kind: 'shield_knight', count: Math.min(26, 16 + Math.floor(extra / 2)), interval: Number((0.56 * intervalTighten).toFixed(2)), hpScale: siegeScale },
+      { kind: 'stone_golem', count: 2 + Math.floor(extra / 6), interval: 2.0, hpScale: siegeElite },
+      { kind: 'magma_golem', count: 1 + Math.floor(extra / 9), interval: 2.6, hpScale: siegeBoss },
     ];
   }
 
   // Cataclysm Boss Wave (W21, W24, W27...)
+  const catScale = Number((baseScale * 0.82).toFixed(2));
+  const catElite = Number((eliteScale * 0.84).toFixed(2));
+  const catBoss = Number((bossScale * 0.72).toFixed(2));
   return [
-    { kind: 'stone_golem', count: 2 + Math.floor(extra / 6), interval: 1.9, hpScale: Number((eliteScale * 1.1).toFixed(2)) },
-    { kind: 'shield_knight', count: Math.min(26, 16 + Math.floor(extra / 2)), interval: Number((0.55 * intervalTighten).toFixed(2)), hpScale: scale },
-    { kind: 'imp', count: Math.min(28, 18 + Math.floor(extra / 2)), interval: Number((0.44 * intervalTighten).toFixed(2)), hpScale: scale },
-    { kind: 'magma_golem', count: 2 + Math.floor(extra / 6), interval: 2.5, hpScale: bossScale },
+    { kind: 'stone_golem', count: 2 + Math.floor(extra / 6), interval: 1.9, hpScale: catElite },
+    { kind: 'shield_knight', count: Math.min(26, 16 + Math.floor(extra / 2)), interval: Number((0.55 * intervalTighten).toFixed(2)), hpScale: catScale },
+    { kind: 'imp', count: Math.min(28, 18 + Math.floor(extra / 2)), interval: Number((0.44 * intervalTighten).toFixed(2)), hpScale: catScale },
+    { kind: 'magma_golem', count: 2 + Math.floor(extra / 6), interval: 2.5, hpScale: catBoss },
   ];
 }
 

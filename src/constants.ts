@@ -63,11 +63,11 @@ export const BASE_SUMMON_COST = 25;
 export const SUMMON_COST_STEP = 5;
 export const MAX_SUMMON_COST = 65;
 export const MAX_SUMMON_COST_CASUAL = 65;
-export const MAX_SUMMON_COST_HARD = 75;
-export const MAX_SUMMON_COST_INFLATION = 90;
+export const MAX_SUMMON_COST_HARD = 65;
+export const MAX_SUMMON_COST_INFLATION = 85;
 export const BLESSED_SUMMON_INTERVAL = 5;
 export const BLESSED_SUMMON_INTERVAL_CASUAL = 5;
-export const BLESSED_SUMMON_INTERVAL_HARD = 6;
+export const BLESSED_SUMMON_INTERVAL_HARD = 5;
 export const DISMISS_REFUND_RATE = 0.65;
 export const DISMISS_REFUND_CASUAL = 0.65;
 export const DISMISS_REFUND_HARD = 0.60;
@@ -82,7 +82,7 @@ export const WAVE_CLEAR_BONUS_PER_WAVE = 5;
 export const CASUAL_MODE_BASE_HP = 20;
 export const HARD_MODE_BASE_HP = 15;
 export const HARD_MODE_ENEMY_HP_MULT = 1.0;
-export const HARD_MODE_ENEMY_SPEED_MULT = 1.06;
+export const HARD_MODE_ENEMY_SPEED_MULT = 1.04;
 export const PITY_OCCUPIED_THRESHOLD = 11;
 
 export const CASUAL_BOSS_SLAM_STUN = 1.4;
@@ -94,11 +94,11 @@ export const HARD_PEDESTAL_CRACK_DURATION = 6.0;
 export const HARD_PEDESTAL_CRACK_AS_PENALTY = 0.3;
 export const HARD_DODGE_SCORE_BONUS = 150;
 export const HARD_SHIELD_START_WAVE = 7;
-export const HARD_SHIELD_HP_RATIO = 0.16;
+export const HARD_SHIELD_HP_RATIO = 0.14;
 export const HARD_SHIELD_SAME_ELEMENT_RESIST = 0.8;
 export const COMMANDER_AURA_RADIUS = 160;
-export const COMMANDER_HASTE_BONUS = 0.16;
-export const COMMANDER_REGEN_PCT = 0.006;
+export const COMMANDER_HASTE_BONUS = 0.14;
+export const COMMANDER_REGEN_PCT = 0.005;
 
 // Combat balance caps, cooldowns & reaction combo scaling (GDD v3.3 / v3.4)
 export const MAX_HEAL_PER_WAVE = 2;
@@ -291,23 +291,23 @@ export const WAVES_18: WaveEntry[][] = [
   ],
   // Wave 16
   [
-    { kind: 'imp', count: 15, interval: 0.46, hpScale: 66.0 },
-    { kind: 'shield_knight', count: 14, interval: 0.54, hpScale: 66.0 },
-    { kind: 'slime', count: 12, interval: 0.44, hpScale: 66.0 },
-    { kind: 'stone_golem', count: 1, interval: 1.8, hpScale: 84.0 },
+    { kind: 'imp', count: 15, interval: 0.46, hpScale: 70.0 },
+    { kind: 'shield_knight', count: 14, interval: 0.54, hpScale: 70.0 },
+    { kind: 'slime', count: 12, interval: 0.44, hpScale: 70.0 },
+    { kind: 'stone_golem', count: 1, interval: 1.8, hpScale: 88.0 },
   ],
   // Wave 17
   [
-    { kind: 'stone_golem', count: 2, interval: 1.8, hpScale: 96.0 },
-    { kind: 'imp', count: 16, interval: 0.44, hpScale: 74.0 },
-    { kind: 'shield_knight', count: 15, interval: 0.52, hpScale: 74.0 },
+    { kind: 'stone_golem', count: 2, interval: 1.8, hpScale: 104.0 },
+    { kind: 'imp', count: 16, interval: 0.44, hpScale: 80.0 },
+    { kind: 'shield_knight', count: 15, interval: 0.52, hpScale: 80.0 },
   ],
   // Wave 18 (Final Boss: Colossus of the Shattered Core)
   [
-    { kind: 'stone_golem', count: 2, interval: 2.0, hpScale: 106.0 },
-    { kind: 'shield_knight', count: 14, interval: 0.56, hpScale: 78.0 },
-    { kind: 'imp', count: 16, interval: 0.46, hpScale: 78.0 },
-    { kind: 'magma_golem', count: 1, interval: 2.6, hpScale: 225.0 },
+    { kind: 'stone_golem', count: 2, interval: 2.0, hpScale: 118.0 },
+    { kind: 'shield_knight', count: 14, interval: 0.56, hpScale: 86.0 },
+    { kind: 'imp', count: 16, interval: 0.46, hpScale: 86.0 },
+    { kind: 'magma_golem', count: 1, interval: 2.6, hpScale: 245.0 },
   ],
 ];
 
