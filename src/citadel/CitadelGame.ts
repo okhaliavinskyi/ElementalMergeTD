@@ -196,7 +196,7 @@ export class CitadelGame {
   private wavePillRect: Rect = { x: 24, y: 112, w: 368, h: 70 };
   private gatePillRect: Rect = { x: 406, y: 112, w: 224, h: 70 };
   private wrathPillRect: Rect = { x: 644, y: 112, w: 412, h: 70 };
-  private nextWaveBtnRect: Rect = { x: 320, y: 1110, w: 440, h: 78 };
+  private nextWaveBtnRect: Rect = { x: 300, y: 690, w: 480, h: 80 };
 
   private shopCardRects: Record<CitadelCardTier, Rect> = {
     B: { x: 46, y: 1264, w: 314, h: 326 },
@@ -2416,7 +2416,7 @@ export class CitadelGame {
       ctx.save();
       ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
       ctx.beginPath();
-      ctx.ellipse(pos.x, pos.y + 34, 44, 16, 0, 0, Math.PI * 2);
+      ctx.ellipse(pos.x, pos.y + 26, 44, 15, 0, 0, Math.PI * 2);
       ctx.fill();
 
       if (u.level >= 7) {
@@ -2452,7 +2452,7 @@ export class CitadelGame {
       const breath = evaluateBreathWave(u.idleClock, u.idleOffset, 3.6);
       const sx = u.springScaleX * (1 - breath * 0.015) * (u.flipX ? -1 : 1);
       const sy = u.springScaleY * (1 + breath * 0.022);
-      ctx.translate(pos.x, pos.y + 36 - u.recoil * 6 - (isDragged ? 18 : 0));
+      ctx.translate(pos.x, pos.y + 28 - u.recoil * 6 - (isDragged ? 18 : 0));
       ctx.scale(sx, sy);
 
       const spr = this.getUnitSprite(spec, u);
@@ -2466,7 +2466,7 @@ export class CitadelGame {
       // Ornate glossy Level Pill Badge above dragon
       const badgeColor =
         u.level >= 15 ? '#00f0ff' : u.level >= 13 ? '#d96bff' : u.level >= 10 ? '#ff4057' : u.level >= 7 ? '#ffd942' : u.level >= 4 ? '#7cd3ff' : '#ffffff';
-      const by = pos.y - (u.level >= 10 ? 60 : 50) - (isDragged ? 18 : 0);
+      const by = pos.y - (u.level >= 10 ? 64 : 54) - (isDragged ? 18 : 0);
       this.drawOutlinedText(`${u.level}`, pos.x, by, badgeColor, u.level >= 10 ? 35 : 30, 'center', '#1b0c04', 6.5);
     }
   }
