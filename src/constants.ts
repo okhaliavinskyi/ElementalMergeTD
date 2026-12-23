@@ -1,4 +1,4 @@
-import { DragonRank, ElementType, MicroQuestDef, Vec2, WaveEntry } from './types';
+import { DragonRank, ElementType, EnemyKind, MicroQuestDef, Vec2, WaveEntry } from './types';
 
 export const GAME_WIDTH = 1080;
 export const GAME_HEIGHT = 1920;
@@ -52,19 +52,19 @@ export const RANK_R1_EQUIVALENT: Record<DragonRank, number> = {
 };
 
 export const ALTAR_UPGRADE_COSTS: Record<2 | 3, number> = {
-  2: 180,
-  3: 380,
+  2: 220,
+  3: 480,
 };
 
-// Economy, Summon, Interest & Mode constants (GDD v3.1: 2-Merge 64x)
-export const STARTING_GOLD = 120;
+// Economy, Summon, Interest & Mode constants (GDD v3.1: 2-Merge 64x, v3.4 Rebalance)
+export const STARTING_GOLD = 95;
 export const PASSIVE_GOLD_PER_SEC = 1.5;
 export const BASE_SUMMON_COST = 25;
 export const SUMMON_COST_STEP = 5;
-export const MAX_SUMMON_COST = 55;
-export const MAX_SUMMON_COST_CASUAL = 55;
-export const MAX_SUMMON_COST_HARD = 65;
-export const MAX_SUMMON_COST_INFLATION = 80;
+export const MAX_SUMMON_COST = 65;
+export const MAX_SUMMON_COST_CASUAL = 65;
+export const MAX_SUMMON_COST_HARD = 75;
+export const MAX_SUMMON_COST_INFLATION = 90;
 export const BLESSED_SUMMON_INTERVAL = 5;
 export const BLESSED_SUMMON_INTERVAL_CASUAL = 5;
 export const BLESSED_SUMMON_INTERVAL_HARD = 6;
@@ -76,15 +76,16 @@ export const INTEREST_CAP = 45;
 export const INTEREST_THRESHOLDS = [100, 200, 300, 450] as const;
 export const EARLY_WAVE_BONUS = 15;
 export const CODEX_FIRST_DISCOVERY_BONUS = 30;
-export const WAVE_CLEAR_BONUS_BASE = 24;
-export const WAVE_CLEAR_BONUS_PER_WAVE = 6;
+export const WAVE_CLEAR_BONUS_BASE = 20;
+export const WAVE_CLEAR_BONUS_PER_WAVE = 5;
 
 export const CASUAL_MODE_BASE_HP = 20;
 export const HARD_MODE_BASE_HP = 15;
-export const HARD_MODE_ENEMY_HP_MULT = 1.38;
-export const HARD_MODE_ENEMY_SPEED_MULT = 1.12;
+export const HARD_MODE_ENEMY_HP_MULT = 1.0;
+export const HARD_MODE_ENEMY_SPEED_MULT = 1.06;
 export const PITY_OCCUPIED_THRESHOLD = 11;
 
+export const CASUAL_BOSS_SLAM_STUN = 1.4;
 export const HARD_BOSS_TELEGRAPH_INTERVAL = 7.0;
 export const HARD_BOSS_TELEGRAPH_DURATION = 1.5;
 export const HARD_BOSS_TELEGRAPH_RADIUS = 380;
@@ -93,13 +94,14 @@ export const HARD_PEDESTAL_CRACK_DURATION = 6.0;
 export const HARD_PEDESTAL_CRACK_AS_PENALTY = 0.3;
 export const HARD_DODGE_SCORE_BONUS = 150;
 export const HARD_SHIELD_START_WAVE = 7;
-export const HARD_SHIELD_HP_RATIO = 0.28;
+export const HARD_SHIELD_HP_RATIO = 0.16;
 export const HARD_SHIELD_SAME_ELEMENT_RESIST = 0.8;
 export const COMMANDER_AURA_RADIUS = 160;
-export const COMMANDER_HASTE_BONUS = 0.25;
-export const COMMANDER_REGEN_PCT = 0.022;
+export const COMMANDER_HASTE_BONUS = 0.16;
+export const COMMANDER_REGEN_PCT = 0.006;
 
-// Combat balance caps, cooldowns & reaction combo scaling (GDD v3.3)
+// Combat balance caps, cooldowns & reaction combo scaling (GDD v3.3 / v3.4)
+export const MAX_HEAL_PER_WAVE = 2;
 export const MAX_NEIGHBOR_HASTE_BONUS = 0.65;
 export const ROT_BURST_COOLDOWN = 1.2;
 export const BOSS_FREEZE_COOLDOWN = 3.5;
@@ -174,122 +176,138 @@ export const GUARDIAN_T1_STATS: Record<
   ElementType,
   { damage: number; cooldown: number; range: number }
 > = {
-  fire: { damage: 30, cooldown: 1.05, range: 310 },
-  water: { damage: 22, cooldown: 0.95, range: 305 },
-  nature: { damage: 19, cooldown: 0.72, range: 365 },
-  light: { damage: 22, cooldown: 0.96, range: 430 },
-  dark: { damage: 44, cooldown: 1.22, range: 415 },
+  fire: { damage: 26, cooldown: 1.08, range: 310 },
+  water: { damage: 21, cooldown: 0.98, range: 305 },
+  nature: { damage: 19, cooldown: 0.74, range: 365 },
+  light: { damage: 20, cooldown: 0.98, range: 430 },
+  dark: { damage: 42, cooldown: 1.22, range: 415 },
+};
+
+export interface EnemyBaseStat {
+  hp: number;
+  speed: number;
+  armor: number;
+  baseDamage: number;
+  goldReward: number;
+}
+
+export const ENEMY_BASE_STATS: Record<EnemyKind, EnemyBaseStat> = {
+  slime: { hp: 135, speed: 108, armor: 0, baseDamage: 1, goldReward: 6 },
+  imp: { hp: 255, speed: 142, armor: 0, baseDamage: 2, goldReward: 10 },
+  shield_knight: { hp: 460, speed: 86, armor: 0.46, baseDamage: 2, goldReward: 15 },
+  stone_golem: { hp: 2100, speed: 54, armor: 0.3, baseDamage: 5, goldReward: 65 },
+  magma_golem: { hp: 2800, speed: 68, armor: 0.3, baseDamage: 6, goldReward: 130 },
 };
 
 export const WAVES_18: WaveEntry[][] = [
   // ==================== ACT I (Waves 1..6) ====================
-  // Wave 1
-  [{ kind: 'slime', count: 7, interval: 1.25, hpScale: 1.0 }],
-  // Wave 2 (~1.87x W1)
+  // Wave 1 (brisk opening: ~2s kill per slime with 3 R1 dragons on road pedestals)
+  [{ kind: 'slime', count: 7, interval: 1.15, hpScale: 1.0 }],
+  // Wave 2
   [
-    { kind: 'slime', count: 7, interval: 1.12, hpScale: 1.04 },
-    { kind: 'imp', count: 3, interval: 1.22, hpScale: 0.98 },
+    { kind: 'slime', count: 7, interval: 1.04, hpScale: 1.35 },
+    { kind: 'imp', count: 3, interval: 1.12, hpScale: 1.25 },
   ],
-  // Wave 3 (~1.66x W2 — gentle armored intro with 2 shield knights)
+  // Wave 3 (armored intro with 2 shield knights)
   [
-    { kind: 'slime', count: 5, interval: 1.0, hpScale: 1.08 },
-    { kind: 'imp', count: 3, interval: 1.1, hpScale: 1.02 },
-    { kind: 'shield_knight', count: 2, interval: 1.35, hpScale: 0.9 },
+    { kind: 'slime', count: 5, interval: 0.94, hpScale: 1.75 },
+    { kind: 'imp', count: 3, interval: 1.02, hpScale: 1.65 },
+    { kind: 'shield_knight', count: 2, interval: 1.25, hpScale: 1.55 },
   ],
-  // Wave 4 (~1.51x W3)
+  // Wave 4
   [
-    { kind: 'slime', count: 6, interval: 0.92, hpScale: 1.18 },
-    { kind: 'imp', count: 4, interval: 1.0, hpScale: 1.1 },
-    { kind: 'shield_knight', count: 3, interval: 1.25, hpScale: 1.0 },
+    { kind: 'slime', count: 6, interval: 0.88, hpScale: 2.3 },
+    { kind: 'imp', count: 4, interval: 0.94, hpScale: 2.15 },
+    { kind: 'shield_knight', count: 3, interval: 1.16, hpScale: 2.0 },
   ],
-  // Wave 5 (~1.38x W4)
+  // Wave 5
   [
-    { kind: 'slime', count: 6, interval: 0.85, hpScale: 1.3 },
-    { kind: 'imp', count: 5, interval: 0.92, hpScale: 1.24 },
-    { kind: 'shield_knight', count: 4, interval: 1.15, hpScale: 1.12 },
+    { kind: 'slime', count: 6, interval: 0.82, hpScale: 3.55 },
+    { kind: 'imp', count: 5, interval: 0.88, hpScale: 3.35 },
+    { kind: 'shield_knight', count: 4, interval: 1.08, hpScale: 3.05 },
   ],
-  // Wave 6 (Act I Mini-Boss: Stone Golem, ~1.30x W5)
+  // Wave 6 (Act I Mini-Boss: Stone Golem)
   [
-    { kind: 'slime', count: 4, interval: 0.9, hpScale: 1.38 },
-    { kind: 'stone_golem', count: 1, interval: 2.0, hpScale: 2.35 },
-    { kind: 'imp', count: 5, interval: 0.95, hpScale: 1.3 },
+    { kind: 'slime', count: 5, interval: 0.84, hpScale: 4.35 },
+    { kind: 'stone_golem', count: 1, interval: 2.0, hpScale: 6.5 },
+    { kind: 'imp', count: 5, interval: 0.88, hpScale: 4.1 },
   ],
 
   // ==================== ACT II (Waves 7..12) ====================
-  // Wave 7 (Hard Mode: elemental shields start, ~1.31x Cas / ~1.46x Hard)
+  // Wave 7 (Hard Mode: elemental shields start)
   [
-    { kind: 'imp', count: 7, interval: 0.82, hpScale: 1.6 },
-    { kind: 'shield_knight', count: 6, interval: 1.0, hpScale: 1.62 },
+    { kind: 'imp', count: 7, interval: 0.78, hpScale: 6.3 },
+    { kind: 'shield_knight', count: 6, interval: 0.94, hpScale: 6.3 },
   ],
-  // Wave 8 (~1.35x W7)
+  // Wave 8
   [
-    { kind: 'slime', count: 7, interval: 0.72, hpScale: 1.85 },
-    { kind: 'imp', count: 8, interval: 0.76, hpScale: 1.88 },
-    { kind: 'shield_knight', count: 6, interval: 0.94, hpScale: 1.82 },
+    { kind: 'slime', count: 7, interval: 0.7, hpScale: 8.5 },
+    { kind: 'imp', count: 8, interval: 0.72, hpScale: 8.5 },
+    { kind: 'shield_knight', count: 6, interval: 0.88, hpScale: 8.3 },
   ],
-  // Wave 9 (~1.34x W8)
+  // Wave 9
   [
-    { kind: 'stone_golem', count: 1, interval: 2.0, hpScale: 3.0 },
-    { kind: 'shield_knight', count: 7, interval: 0.88, hpScale: 1.64 },
-    { kind: 'imp', count: 7, interval: 0.72, hpScale: 1.64 },
+    { kind: 'stone_golem', count: 1, interval: 2.0, hpScale: 14.0 },
+    { kind: 'shield_knight', count: 7, interval: 0.84, hpScale: 8.05 },
+    { kind: 'imp', count: 7, interval: 0.68, hpScale: 8.05 },
   ],
-  // Wave 10 (~1.35x W9)
+  // Wave 10
   [
-    { kind: 'imp', count: 10, interval: 0.66, hpScale: 2.42 },
-    { kind: 'shield_knight', count: 9, interval: 0.8, hpScale: 2.38 },
-    { kind: 'slime', count: 8, interval: 0.62, hpScale: 2.35 },
+    { kind: 'imp', count: 10, interval: 0.62, hpScale: 14.4 },
+    { kind: 'shield_knight', count: 9, interval: 0.76, hpScale: 14.0 },
+    { kind: 'slime', count: 8, interval: 0.58, hpScale: 13.8 },
   ],
-  // Wave 11 (~1.35x W10)
+  // Wave 11
   [
-    { kind: 'imp', count: 10, interval: 0.6, hpScale: 2.7 },
-    { kind: 'shield_knight', count: 9, interval: 0.74, hpScale: 2.68 },
-    { kind: 'stone_golem', count: 1, interval: 1.9, hpScale: 3.6 },
+    { kind: 'imp', count: 10, interval: 0.58, hpScale: 18.0 },
+    { kind: 'shield_knight', count: 9, interval: 0.7, hpScale: 17.7 },
+    { kind: 'stone_golem', count: 1, interval: 1.9, hpScale: 23.5 },
   ],
-  // Wave 12 (Act II Boss: Magma Golem, ~1.35x W11)
+  // Wave 12 (Act II Boss: Magma Golem)
   [
-    { kind: 'magma_golem', count: 1, interval: 2.2, hpScale: 7.6 },
-    { kind: 'shield_knight', count: 8, interval: 0.78, hpScale: 2.8 },
-    { kind: 'imp', count: 9, interval: 0.62, hpScale: 2.8 },
+    { kind: 'magma_golem', count: 1, interval: 2.2, hpScale: 50.5 },
+    { kind: 'shield_knight', count: 8, interval: 0.74, hpScale: 20.1 },
+    { kind: 'imp', count: 9, interval: 0.58, hpScale: 20.1 },
   ],
 
   // ==================== ACT III (Waves 13..18) ====================
-  // Wave 13 (~1.35x W12)
+  // Wave 13
   [
-    { kind: 'imp', count: 13, interval: 0.56, hpScale: 4.45 },
-    { kind: 'shield_knight', count: 12, interval: 0.68, hpScale: 4.45 },
-    { kind: 'slime', count: 10, interval: 0.52, hpScale: 4.45 },
+    { kind: 'imp', count: 13, interval: 0.54, hpScale: 35.8 },
+    { kind: 'shield_knight', count: 12, interval: 0.64, hpScale: 35.8 },
+    { kind: 'slime', count: 10, interval: 0.5, hpScale: 35.8 },
   ],
-  // Wave 14 (~1.35x W13)
+  // Wave 14
   [
-    { kind: 'stone_golem', count: 2, interval: 1.9, hpScale: 6.1 },
-    { kind: 'slime', count: 12, interval: 0.5, hpScale: 5.15 },
-    { kind: 'shield_knight', count: 12, interval: 0.64, hpScale: 5.15 },
+    { kind: 'stone_golem', count: 2, interval: 1.9, hpScale: 49.0 },
+    { kind: 'slime', count: 12, interval: 0.48, hpScale: 42.0 },
+    { kind: 'shield_knight', count: 12, interval: 0.6, hpScale: 42.0 },
   ],
-  // Wave 15 (Twin Ancient Golems, ~1.35x W14)
+  // Wave 15 (Twin Ancient Golems)
   [
-    { kind: 'stone_golem', count: 2, interval: 1.9, hpScale: 8.3 },
-    { kind: 'imp', count: 14, interval: 0.52, hpScale: 5.8 },
-    { kind: 'shield_knight', count: 12, interval: 0.62, hpScale: 5.8 },
+    { kind: 'stone_golem', count: 2, interval: 1.9, hpScale: 68.0 },
+    { kind: 'imp', count: 14, interval: 0.5, hpScale: 51.0 },
+    { kind: 'shield_knight', count: 12, interval: 0.58, hpScale: 51.0 },
   ],
-  // Wave 16 (~1.35x W15)
+  // Wave 16
   [
-    { kind: 'imp', count: 15, interval: 0.48, hpScale: 7.98 },
-    { kind: 'shield_knight', count: 14, interval: 0.58, hpScale: 7.98 },
-    { kind: 'slime', count: 12, interval: 0.46, hpScale: 7.98 },
-    { kind: 'stone_golem', count: 1, interval: 1.8, hpScale: 10.25 },
+    { kind: 'imp', count: 15, interval: 0.46, hpScale: 66.0 },
+    { kind: 'shield_knight', count: 14, interval: 0.54, hpScale: 66.0 },
+    { kind: 'slime', count: 12, interval: 0.44, hpScale: 66.0 },
+    { kind: 'stone_golem', count: 1, interval: 1.8, hpScale: 84.0 },
   ],
-  // Wave 17 (~1.35x W16)
+  // Wave 17
   [
-    { kind: 'stone_golem', count: 2, interval: 1.8, hpScale: 12.5 },
-    { kind: 'imp', count: 16, interval: 0.46, hpScale: 9.5 },
-    { kind: 'shield_knight', count: 15, interval: 0.56, hpScale: 9.5 },
+    { kind: 'stone_golem', count: 2, interval: 1.8, hpScale: 96.0 },
+    { kind: 'imp', count: 16, interval: 0.44, hpScale: 74.0 },
+    { kind: 'shield_knight', count: 15, interval: 0.52, hpScale: 74.0 },
   ],
-  // Wave 18 (Final Boss: Colossus of the Shattered Core, ~1.40x W17)
+  // Wave 18 (Final Boss: Colossus of the Shattered Core)
   [
-    { kind: 'stone_golem', count: 2, interval: 2.0, hpScale: 13.4 },
-    { kind: 'shield_knight', count: 14, interval: 0.6, hpScale: 9.3 },
-    { kind: 'imp', count: 16, interval: 0.48, hpScale: 9.3 },
-    { kind: 'magma_golem', count: 1, interval: 2.6, hpScale: 31.5 },
+    { kind: 'stone_golem', count: 2, interval: 2.0, hpScale: 106.0 },
+    { kind: 'shield_knight', count: 14, interval: 0.56, hpScale: 78.0 },
+    { kind: 'imp', count: 16, interval: 0.46, hpScale: 78.0 },
+    { kind: 'magma_golem', count: 1, interval: 2.6, hpScale: 225.0 },
   ],
 ];
 

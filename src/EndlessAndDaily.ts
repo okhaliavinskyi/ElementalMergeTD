@@ -22,9 +22,9 @@ export function getWaveEntries(waveIndex: number): WaveEntry[] {
   }
 
   const extra = waveIndex - WAVES.length + 1; // 1 for Wave 19, 2 for Wave 20, ...
-  const scale = Number((10.5 * Math.pow(1.24, extra)).toFixed(2));
-  const eliteScale = Number((13.4 * Math.pow(1.24, extra)).toFixed(2));
-  const bossScale = Number((24.0 * Math.pow(1.26, extra)).toFixed(2));
+  const scale = Number((112.0 * Math.pow(1.24, extra)).toFixed(2));
+  const eliteScale = Number((150.0 * Math.pow(1.24, extra)).toFixed(2));
+  const bossScale = Number((270.0 * Math.pow(1.26, extra)).toFixed(2));
   const intervalTighten = Math.max(0.55, Math.pow(0.97, extra));
 
   const phase = extra % 3;

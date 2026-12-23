@@ -7,6 +7,7 @@ import {
   BLESSED_SUMMON_INTERVAL_HARD,
   BOSS_FREEZE_COOLDOWN,
   BOSS_PULLBACK_COOLDOWN,
+  CASUAL_BOSS_SLAM_STUN,
   CASUAL_MODE_BASE_HP,
   CODEX_FIRST_DISCOVERY_BONUS,
   COMBAT_SLOT_COUNT,
@@ -18,6 +19,7 @@ import {
   EARLY_WAVE_BONUS,
   ELEMENT_COLORS,
   ELEMENTS,
+  ENEMY_BASE_STATS,
   ENEMY_PATH_FULL_UV,
   GAME_HEIGHT,
   GAME_WIDTH,
@@ -37,6 +39,7 @@ import {
   INTEREST_CAP,
   INTEREST_THRESHOLDS,
   LIVING_SLOTS,
+  MAX_HEAL_PER_WAVE,
   MAX_NEIGHBOR_HASTE_BONUS,
   MAX_SHADOWFLAME_LAKES_PER_GUARDIAN,
   MAX_SUMMON_COST_CASUAL,
@@ -308,6 +311,7 @@ export class Game {
   private gold = STARTING_GOLD;
   private goldTrickleAcc = 0;
   private totalInterestEarned = 0;
+  private healedThisWave = 0;
   private altarLevel: AltarLevel = 1;
   private summonCount = 0;
   private blessedCounter = 0;
@@ -752,6 +756,7 @@ export class Game {
     this.gold = STARTING_GOLD;
     this.goldTrickleAcc = 0;
     this.totalInterestEarned = 0;
+    this.healedThisWave = 0;
     this.altarLevel = 1;
     this.summonCount = 0;
     this.blessedCounter = 0;
@@ -1367,10 +1372,14 @@ export class Game {
   }
 
   private healBase(amount: number, x: number, y: number): void {
+    if (amount <= 0) return;
+    const allowedByWave = Math.max(0, MAX_HEAL_PER_WAVE - this.healedThisWave);
+    if (allowedByWave <= 0) return;
     const prev = this.baseHp;
-    this.baseHp = Math.min(this.baseMaxHp, this.baseHp + amount);
+    this.baseHp = Math.min(this.baseMaxHp, this.baseHp + Math.min(amount, allowedByWave));
     const gained = this.baseHp - prev;
     if (gained > 0) {
+      this.healedThisWave += gained;
       audioEngine.playSfx('sfx_water_splash', { x, playbackRate: 1.15, volume: 0.7, cooldownMs: 65 });
       this.addFloatingText(`+${gained} HP`, x, y, '#6aff88', 30);
     }
@@ -1687,6 +1696,7 @@ export class Game {
     }
 
     this.waveIndex++;
+    this.healedThisWave = 0;
     if (!this.isEndless && this.waveIndex >= WAVES.length) {
       this.finalizeRun(true);
       return;
@@ -1752,46 +1762,24 @@ export class Game {
 
   private spawnEnemy(kind: EnemyKind, hpScale: number): void {
     const pt = this.spline.getPointAtDistance(0);
-    let hp = 70;
-    let speed = 96;
-    let armor = 0;
-    let baseDamage = 1;
-    let goldReward = 8;
+    const base = ENEMY_BASE_STATS[kind];
+    let hp = Math.round(base.hp * hpScale);
+    let speed = base.speed;
+    const armor = base.armor;
+    const baseDamage = base.baseDamage;
+    const goldReward = base.goldReward;
 
     if (kind === 'slime') {
-      hp = Math.round(70 * hpScale);
-      speed = 104;
-      baseDamage = 1;
-      goldReward = 8;
       audioEngine.playSfx('sfx_summon_pop', { x: pt.x, volume: 0.45, pitchJitter: 0.06, cooldownMs: 70 });
     } else if (kind === 'imp') {
-      hp = Math.round(138 * hpScale);
-      speed = 135;
-      baseDamage = 2;
-      goldReward = 12;
       audioEngine.playSfx('sfx_summon_pop', { x: pt.x, volume: 0.5, playbackRate: 0.92, cooldownMs: 70 });
     } else if (kind === 'shield_knight') {
-      hp = Math.round(240 * hpScale);
-      speed = 82;
-      armor = 0.4;
-      baseDamage = 2;
-      goldReward = 18;
       audioEngine.playSfx('sfx_summon_pop', { x: pt.x, volume: 0.55, playbackRate: 0.85, cooldownMs: 70 });
     } else if (kind === 'stone_golem') {
-      hp = Math.round(920 * hpScale);
-      speed = 50;
-      armor = 0.25;
-      baseDamage = 5;
-      goldReward = 75;
       this.screenShake = Math.max(this.screenShake, 8);
       this.triggerCameraZoomPunch(1.032, pt.x, pt.y);
       audioEngine.playSfx('sfx_boss_horn', { x: pt.x, volume: 1.0, cooldownMs: 120 });
     } else if (kind === 'magma_golem') {
-      hp = Math.round(1150 * hpScale);
-      speed = 65;
-      armor = 0.25;
-      baseDamage = 6;
-      goldReward = 160;
       this.screenShake = Math.max(this.screenShake, 12);
       this.triggerCameraZoomPunch(1.032, pt.x, pt.y);
       audioEngine.playSfx('sfx_boss_horn', { x: pt.x, volume: 1.0, playbackRate: 0.9, cooldownMs: 120 });
@@ -3441,7 +3429,7 @@ export class Game {
       // 2. Ignis VII Ult: 3 Meteors (1800 AoE) + Lava Craters (3.5s, 140 DPS)
       if (g.rank === 7 && 'ultMeteorCount' in spec && spec.ultMeteorCount) {
         const ultRadius = spec.ultAoeRadius ?? 180;
-        const meteorDmg = Math.round((spec.ultMeteorDamage ?? 1800) * lordMult);
+        const meteorDmg = Math.round((spec.ultMeteorDamage ?? 1050) * lordMult);
         const aliveSorted = this.enemies
           .filter((e) => this.isEnemyAlive(e))
           .sort((a, b) => b.pathDist - a.pathDist);
@@ -3477,7 +3465,7 @@ export class Game {
             x: mp.x,
             y: mp.y,
             radius: ultRadius,
-            dps: spec.ultCraterDps ?? 160,
+            dps: spec.ultCraterDps ?? 90,
             t: 0,
             duration: spec.ultCraterDuration ?? 3.5,
             color: spec.color,
@@ -4164,8 +4152,8 @@ export class Game {
       const pullback = meta?.ultPullBackDist ?? (p.titanId === 'dark' ? 60 : 42);
       const isErebusUlt = Boolean(meta?.ultTrueDamage);
       const ultDmg = isErebusUlt
-        ? Math.round((meta?.ultTrueDamage ?? 6600) * (meta?.lordMult ?? 1))
-        : Math.round(p.damage * (meta?.ultBonusMult ?? 2.0));
+        ? Math.round((meta?.ultTrueDamage ?? 3200) * (meta?.lordMult ?? 1))
+        : Math.round(p.damage * (meta?.ultBonusMult ?? 1.85));
 
       audioEngine.playSfx('sfx_explosion_impact', { x: target.x, volume: 0.95, playbackRate: 0.72, cooldownMs: 55 });
       this.screenShake = Math.max(this.screenShake, isErebusUlt ? 11 : 7);
@@ -4721,9 +4709,9 @@ export class Game {
       }
     }
     if (nearest) {
-      nearest.stunTimer = 1.1;
+      nearest.stunTimer = Math.max(nearest.stunTimer, CASUAL_BOSS_SLAM_STUN);
       const pos = this.getSlotPos(nearest.slotIndex);
-      this.addFloatingText('ОГЛУШЕН 1.1с!', pos.x, pos.y - 80, '#ff8866', 24);
+      this.addFloatingText(`ОГЛУШЕН ${CASUAL_BOSS_SLAM_STUN.toFixed(1)}с!`, pos.x, pos.y - 80, '#ff8866', 24);
     }
   }
 
