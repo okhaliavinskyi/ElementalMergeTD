@@ -34,6 +34,11 @@ export interface SaveDataV3 {
   dailyBestWave: number;
   dailyBestScore: number;
   autoMergeEnabled: boolean;
+  citadelBestWave: number;
+  citadelMaxLevel: number;
+  citadelBestScore: number;
+  citadelVictories: number;
+  citadelDiscoveredLevels: number[];
 }
 
 const HARD_RANK_ORDER: Record<HardRank, number> = {
@@ -83,6 +88,18 @@ function sanitizeUnlockedTitans(value: unknown): string[] {
   return result;
 }
 
+function sanitizeCitadelLevels(value: unknown): number[] {
+  const seen = new Set<number>([1]);
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (typeof entry !== 'number' || !Number.isFinite(entry)) continue;
+      const lvl = Math.max(1, Math.min(15, Math.floor(entry)));
+      seen.add(lvl);
+    }
+  }
+  return Array.from(seen).sort((a, b) => a - b);
+}
+
 function createDefaultSave(): SaveDataV3 {
   return {
     musicEnabled: true,
@@ -105,6 +122,11 @@ function createDefaultSave(): SaveDataV3 {
     dailyBestWave: 0,
     dailyBestScore: 0,
     autoMergeEnabled: false,
+    citadelBestWave: 1,
+    citadelMaxLevel: 1,
+    citadelBestScore: 0,
+    citadelVictories: 0,
+    citadelDiscoveredLevels: [1],
   };
 }
 
@@ -163,6 +185,11 @@ class GameStorage {
         dailyBestWave: sanitizeCount(rec.dailyBestWave, 0),
         dailyBestScore: sanitizeScore(rec.dailyBestScore, 0),
         autoMergeEnabled: typeof rec.autoMergeEnabled === 'boolean' ? rec.autoMergeEnabled : false,
+        citadelBestWave: Math.max(1, sanitizeCount(rec.citadelBestWave, 1)),
+        citadelMaxLevel: Math.max(1, Math.min(15, sanitizeCount(rec.citadelMaxLevel, 1))),
+        citadelBestScore: sanitizeScore(rec.citadelBestScore, 0),
+        citadelVictories: sanitizeCount(rec.citadelVictories, 0),
+        citadelDiscoveredLevels: sanitizeCitadelLevels(rec.citadelDiscoveredLevels),
       };
     } catch {
       return createDefaultSave();
@@ -443,6 +470,84 @@ class GameStorage {
     this.data.victoriesCasual += 1;
     this.data.bestWaveCasual = MAX_WAVE;
     this.persist();
+  }
+
+  get citadelBestWave(): number {
+    return this.data.citadelBestWave;
+  }
+
+  get citadelMaxLevel(): number {
+    return this.data.citadelMaxLevel;
+  }
+
+  get citadelBestScore(): number {
+    return this.data.citadelBestScore;
+  }
+
+  get citadelVictories(): number {
+    return this.data.citadelVictories;
+  }
+
+  get citadelDiscoveredLevels(): number[] {
+    return [...this.data.citadelDiscoveredLevels];
+  }
+
+  recordCitadelLevel(level: number): boolean {
+    if (!Number.isFinite(level)) return false;
+    const clamped = Math.max(1, Math.min(15, Math.floor(level)));
+    let changed = false;
+    let isNew = false;
+    if (clamped > this.data.citadelMaxLevel) {
+      this.data.citadelMaxLevel = clamped;
+      changed = true;
+    }
+    if (!this.data.citadelDiscoveredLevels.includes(clamped)) {
+      this.data.citadelDiscoveredLevels.push(clamped);
+      this.data.citadelDiscoveredLevels.sort((a, b) => a - b);
+      changed = true;
+      isNew = true;
+    }
+    if (changed) {
+      this.persist();
+    }
+    return isNew;
+  }
+
+  recordCitadelRun(input: {
+    waveReached: number;
+    maxLevel: number;
+    score: number;
+    victory: boolean;
+  }): void {
+    const wave = Math.max(1, Math.floor(Number.isFinite(input.waveReached) ? input.waveReached : 1));
+    const lvl = Math.max(1, Math.min(15, Math.floor(Number.isFinite(input.maxLevel) ? input.maxLevel : 1)));
+    const score = sanitizeScore(input.score, 0);
+    let changed = false;
+
+    if (wave > this.data.citadelBestWave) {
+      this.data.citadelBestWave = wave;
+      changed = true;
+    }
+    if (lvl > this.data.citadelMaxLevel) {
+      this.data.citadelMaxLevel = lvl;
+      changed = true;
+    }
+    if (!this.data.citadelDiscoveredLevels.includes(lvl)) {
+      this.data.citadelDiscoveredLevels.push(lvl);
+      this.data.citadelDiscoveredLevels.sort((a, b) => a - b);
+      changed = true;
+    }
+    if (score > this.data.citadelBestScore) {
+      this.data.citadelBestScore = score;
+      changed = true;
+    }
+    if (input.victory) {
+      this.data.citadelVictories += 1;
+      changed = true;
+    }
+    if (changed) {
+      this.persist();
+    }
   }
 }
 

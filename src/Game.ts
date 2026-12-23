@@ -436,6 +436,7 @@ export class Game {
   private conceptsBtnRect: Rect = { x: GAME_WIDTH - 332, y: 18, w: 118, h: 86 };
   private speedBtnRect: Rect = { x: GAME_WIDTH - 434, y: 18, w: 90, h: 86 };
   private treasuryChestRect: Rect = { x: 822, y: 118, w: 242, h: 82 };
+  private citadelBadgeRect: Rect = { x: 822, y: 210, w: 242, h: 46 };
   private modeBadgeRect: Rect = { x: 18, y: 116, w: 222, h: 42 };
   private waveTelegraphRect: Rect = { x: 18, y: 168, w: 422, h: 74 };
 
@@ -456,6 +457,7 @@ export class Game {
   private modalMusicBtnRect: Rect = { x: 340, y: 1272, w: 400, h: 84 };
   private modalSfxBtnRect: Rect = { x: 340, y: 1372, w: 400, h: 84 };
   private pauseChangeModeBtnRect: Rect = { x: 340, y: 1472, w: 400, h: 86 };
+  private pauseCitadelBtnRect: Rect = { x: 340, y: 1572, w: 400, h: 84 };
 
   private endEndlessBtnRect: Rect = { x: 196, y: 1222, w: 688, h: 84 };
   private endShareBtnRect: Rect = { x: 196, y: 1322, w: 688, h: 82 };
@@ -489,11 +491,16 @@ export class Game {
   private goldHudPos: Vec2 = { x: 520, y: 62 };
 
   private lastTimestamp = 0;
+  private rafId: number | null = null;
+  private inputAbort = new AbortController();
+  private destroyed = false;
+  private onOpenCitadel?: () => void;
 
-  constructor(canvas: HTMLCanvasElement, assets: GameAssets) {
+  constructor(canvas: HTMLCanvasElement, assets: GameAssets, onOpenCitadel?: () => void) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
     this.assets = assets;
+    this.onOpenCitadel = onOpenCitadel;
 
     this.initAmbientParticles();
     this.computeBookCardRects();
@@ -883,13 +890,23 @@ export class Game {
   public start(): void {
     this.lastTimestamp = performance.now();
     const loop = (now: number) => {
+      if (this.destroyed) return;
       const rawDt = Math.min(0.05, Math.max(0, (now - this.lastTimestamp) / 1000));
       this.lastTimestamp = now;
       this.update(rawDt);
       this.render();
-      requestAnimationFrame(loop);
+      this.rafId = requestAnimationFrame(loop);
     };
-    requestAnimationFrame(loop);
+    this.rafId = requestAnimationFrame(loop);
+  }
+
+  public destroy(): void {
+    this.destroyed = true;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.inputAbort.abort();
   }
 
   private getSlotPos(slotIndex: number): Vec2 {
@@ -5038,20 +5055,25 @@ export class Game {
   }
 
   private setupInput(): void {
+    const sig = this.inputAbort.signal;
     const unlockAudio = () => audioEngine.unlock();
-    this.canvas.addEventListener('touchstart', unlockAudio, { passive: true });
-    window.addEventListener('keydown', (e) => {
-      if (
-        e.code === 'KeyA' &&
-        !e.repeat &&
-        this.status === 'playing' &&
-        !this.dragonBookOpen &&
-        !this.modeModalOpen
-      ) {
-        audioEngine.unlock();
-        this.toggleAutoMerge();
-      }
-    });
+    this.canvas.addEventListener('touchstart', unlockAudio, { passive: true, signal: sig });
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (
+          e.code === 'KeyA' &&
+          !e.repeat &&
+          this.status === 'playing' &&
+          !this.dragonBookOpen &&
+          !this.modeModalOpen
+        ) {
+          audioEngine.unlock();
+          this.toggleAutoMerge();
+        }
+      },
+      { signal: sig }
+    );
 
     this.canvas.addEventListener('pointerdown', (e) => {
       audioEngine.unlock();
@@ -5185,6 +5207,9 @@ export class Game {
         } else if (this.hitRect(p, this.pauseChangeModeBtnRect)) {
           audioEngine.playSfx('sfx_tile_swap', { x: p.x });
           this.resetGame(true);
+        } else if (this.onOpenCitadel && this.hitRect(p, this.pauseCitadelBtnRect)) {
+          audioEngine.playUiPopSynth(1.08);
+          this.onOpenCitadel();
         } else if (this.hitRect(p, this.modalBookBtnRect)) {
           audioEngine.playSfx('sfx_tile_swap', { x: p.x, playbackRate: 1.1 });
           this.dragonBookOpen = true;
@@ -5252,6 +5277,11 @@ export class Game {
         this.modeModalOpenedMidRun =
           this.waveIndex > 0 || this.summonCount > 0 || this.enemies.length > 0;
         this.modeModalOpen = true;
+        return;
+      }
+      if (this.onOpenCitadel && this.hitRect(p, this.citadelBadgeRect)) {
+        audioEngine.playUiPopSynth(1.08);
+        this.onOpenCitadel();
         return;
       }
 
@@ -5364,7 +5394,7 @@ export class Game {
       }
 
       this.selectedId = null;
-    });
+    }, { signal: sig });
 
     this.canvas.addEventListener('pointermove', (e) => {
       if (this.status !== 'playing' || this.dragonBookOpen || this.modeModalOpen) return;
@@ -5376,7 +5406,7 @@ export class Game {
         this.draggingGuardian.moved = true;
         this.selectedId = null;
       }
-    });
+    }, { signal: sig });
 
     const endDrag = (e: PointerEvent) => {
       if (!this.draggingGuardian) return;
@@ -5485,8 +5515,8 @@ export class Game {
       }
     };
 
-    this.canvas.addEventListener('pointerup', endDrag);
-    this.canvas.addEventListener('pointercancel', endDrag);
+    this.canvas.addEventListener('pointerup', endDrag, { signal: sig });
+    this.canvas.addEventListener('pointercancel', endDrag, { signal: sig });
   }
 
   private handleGuardianTap(tapped: Guardian): void {
@@ -7966,6 +7996,32 @@ export class Game {
       );
     });
 
+    // Side-mode switch pill: Square Citadel 5x5 (Levels 1-15)
+    if (this.onOpenCitadel) {
+      const cb = this.citadelBadgeRect;
+      const cGrad = ctx.createLinearGradient(cb.x, cb.y, cb.x, cb.y + cb.h);
+      cGrad.addColorStop(0, '#1e5c34');
+      cGrad.addColorStop(1, '#103620');
+      ctx.save();
+      ctx.fillStyle = cGrad;
+      ctx.strokeStyle = '#ffd54f';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(cb.x, cb.y, cb.w, cb.h, 13);
+      ctx.fill();
+      ctx.stroke();
+      this.drawFittedOutlinedText(
+        '🏰 ЦИТАДЕЛЬ 5×5 ▸',
+        cb.x + cb.w * 0.5,
+        cb.y + cb.h * 0.5 + 7,
+        cb.w - 20,
+        '#ffe885',
+        17.5,
+        'center'
+      );
+      ctx.restore();
+    }
+
     // Wave Telegraph Pill (clickable between waves to call next wave early for +15 gold)
     if (this.waitingNextWave && (this.isEndless || this.waveIndex < WAVES.length - 1)) {
       const wp = this.waveTelegraphRect;
@@ -10210,7 +10266,7 @@ export class Game {
     ctx.save();
     ctx.fillStyle = 'rgba(10, 12, 20, 0.72)';
     ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-    this.drawModalBox(220, 660, 640, 930, 'ПАУЗА');
+    this.drawModalBox(220, 660, 640, this.onOpenCitadel ? 1026 : 930, 'ПАУЗА');
     const modeLine =
       this.mode === 'hard'
         ? `🔥 Испытание Архимага${this.activeMutators.size > 0 ? ` (+${this.activeMutators.size} мут.)` : ''}`
@@ -10223,6 +10279,9 @@ export class Game {
     this.drawButton(this.modalMusicBtnRect, audioEngine.musicEnabled ? 'Музыка: ВКЛ' : 'Музыка: ВЫКЛ');
     this.drawButton(this.modalSfxBtnRect, audioEngine.sfxEnabled ? 'Звуки: ВКЛ' : 'Звуки: ВЫКЛ');
     this.drawButton(this.pauseChangeModeBtnRect, 'Сменить режим');
+    if (this.onOpenCitadel) {
+      this.drawButton(this.pauseCitadelBtnRect, '🏰 Цитадель 5×5');
+    }
     ctx.restore();
   }
 
