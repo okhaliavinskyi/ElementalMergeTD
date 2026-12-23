@@ -13,6 +13,7 @@ import { ElementType, EnemyKind, SpriteAsset } from './types';
 
 export interface GameAssets {
   arenaBgFull: HTMLImageElement;
+  citadelBgAa: HTMLImageElement | null;
   stonePedestal: SpriteAsset;
   gameLogo: HTMLImageElement;
   victoryBanner: HTMLImageElement;
@@ -391,6 +392,7 @@ export async function loadAllAssets(): Promise<GameAssets> {
     sheetEnemyMagmaGolem,
     t2RawImages,
     mergeRawImages,
+    citadelBgAa,
   ] = await Promise.all([
     loadImage('assets/01_td_arena_bg_full.webp'),
     loadImage('assets/04_guardians_tier1_sheet.webp'),
@@ -423,6 +425,7 @@ export async function loadAllAssets(): Promise<GameAssets> {
     loadImage('assets/enemy_05_magma_golem_anim_4x3.webp'),
     Promise.all(ALL_T2_IDS.map((id) => tryLoadImageWithFallback(`assets/dragons_t2/t2_${id}_anim_6x3`))),
     Promise.all(ALL_MERGE_KEYS.map((key) => tryLoadImageWithFallback(`assets/merges/merge_${key}_6x3`))),
+    tryLoadImageWithFallback('assets/citadel_bg_aa'),
     audioEngine.preloadAll(),
   ]);
 
@@ -665,6 +668,7 @@ export async function loadAllAssets(): Promise<GameAssets> {
 
   return {
     arenaBgFull,
+    citadelBgAa,
     stonePedestal,
     gameLogo,
     victoryBanner,

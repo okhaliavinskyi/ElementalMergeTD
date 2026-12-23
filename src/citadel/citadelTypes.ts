@@ -5,6 +5,32 @@ export type CitadelCardTier = 'B' | 'A' | 'S';
 
 export type CitadelTierBadge = 'B' | 'A' | 'S' | 'SS' | 'SSS' | 'MAX';
 
+export type CitadelDifficulty = 'normal' | 'hard';
+
+export type CitadelTileBonusKind = 'none' | 'throne' | 'bastion' | 'forge';
+
+export type CitadelBlessingId =
+  | 'gold_merchant'
+  | 'razor_blades'
+  | 'lucky_summon'
+  | 'storm_haste'
+  | 'armor_breaker'
+  | 'rich_treasury'
+  | 'merchant_discount'
+  | 'frost_grip'
+  | 'crit_fury'
+  | 'fortify_gate'
+  | 'double_chest'
+  | 'merge_echo';
+
+export interface CitadelBlessingDef {
+  id: CitadelBlessingId;
+  titleRu: string;
+  descRu: string;
+  accentColor: string;
+  iconGlyph: string;
+}
+
 export type CitadelAttackType =
   | 'bolt'
   | 'splash'
@@ -40,6 +66,7 @@ export interface CitadelLevelSpec {
   bladeRadius: number;
   spriteKind: 't1' | 't2';
   spriteKey: ElementType | DragonT2Id;
+  element: ElementType;
   splashRadius?: number;
   chainCount?: number;
   slowFactor?: number;
@@ -57,8 +84,9 @@ export interface CitadelShopCardSpec {
 }
 
 export interface CitadelShopTierSpec {
-  tier: 1 | 2 | 3 | 4;
+  tier: 1 | 2 | 3 | 4 | 5;
   upgradeCost: number;
+  interestCap: number;
   cards: Record<CitadelCardTier, CitadelShopCardSpec>;
 }
 
@@ -98,6 +126,9 @@ export interface CitadelEnemy {
   y: number;
   hp: number;
   maxHp: number;
+  ghostHp: number;
+  armorRatio: number;
+  enraged: boolean;
   speed: number;
   reward: number;
   gateDamage: number;
@@ -112,7 +143,7 @@ export interface CitadelEnemy {
 
 export interface CitadelLoot {
   id: number;
-  kind: 'bag' | 'chest';
+  kind: 'bag' | 'chest' | 'crystal';
   progress: number;
   x: number;
   y: number;
@@ -138,6 +169,8 @@ export interface CitadelProjectile {
   targetEnemyId: number | null;
   targetLootId: number | null;
   damage: number;
+  isCrit: boolean;
+  element: ElementType;
   color: string;
   glowColor: string;
   radius: number;
@@ -176,6 +209,16 @@ export interface CitadelSlashArc {
   life: number;
   maxLife: number;
   width: number;
+}
+
+export interface CitadelExplosionVfx {
+  x: number;
+  y: number;
+  size: number;
+  kind: 'fire' | 'water' | 'glow';
+  life: number;
+  maxLife: number;
+  rotation: number;
 }
 
 export interface CitadelParticle {
@@ -224,6 +267,7 @@ export interface CitadelWaveSpawnGroup {
   hp: number;
   speed: number;
   reward: number;
+  armorRatio?: number;
   isBoss?: boolean;
   isElite?: boolean;
   gateDamage?: number;
@@ -231,7 +275,7 @@ export interface CitadelWaveSpawnGroup {
 }
 
 export interface CitadelLootSpawnSpec {
-  kind: 'bag' | 'chest';
+  kind: 'bag' | 'chest' | 'crystal';
   progress: number;
   hp: number;
   goldReward: number;
